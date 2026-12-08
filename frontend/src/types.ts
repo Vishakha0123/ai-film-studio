@@ -1,9 +1,9 @@
 export type Screen = 'landing' | 'login' | 'onboarding' | 'director' | 'generation' | 'teaser' | 'export'
-export type Panel = 'chat' | 'story' | 'characters' | 'screenplay' | 'dialogue' | 'lyrics' | 'scenes' | 'storyboard' | 'audio' | 'music'
+export type Panel = 'chat' | 'story' | 'characters' | 'screenplay' | 'dialogue' | 'lyrics' | 'scenes' | 'storyboard' | 'audio' | 'music' | 'breakdown' | 'team'
 export type NavFn = (s: Screen) => void
 
 export const SCREENS: Screen[] = ['landing', 'login', 'onboarding', 'director', 'generation', 'teaser', 'export']
-export const PANELS: Panel[] = ['chat', 'story', 'characters', 'screenplay', 'dialogue', 'lyrics', 'scenes', 'storyboard', 'audio', 'music']
+export const PANELS: Panel[] = ['chat', 'story', 'characters', 'screenplay', 'dialogue', 'lyrics', 'scenes', 'storyboard', 'audio', 'music', 'breakdown', 'team']
 
 export interface ChatMessage {
   id: string
@@ -152,6 +152,110 @@ export interface ProjectData {
   assets: Asset[]
   /** The AI Director conversation saved with the film */
   chat?: ChatMessage[]
+  /** What you may do with this film: the owner, or your role on its team */
+  access?: ProjectAccess
+}
+
+export interface ProjectAccess {
+  /** "owner", or a team role: director, producer, writer, cinematographer … */
+  role: string
+  canEdit: boolean
+  /** Invite, change and remove team members */
+  canManage: boolean
+  isOwner: boolean
+}
+
+/* ---------- Production: script breakdown, revisions, team ---------- */
+
+export interface BreakdownScene {
+  number: number
+  heading: string
+  intExt: string
+  location: string
+  time: string
+  summary: string
+  characters: string[]
+  extras: string
+  props: string[]
+  costumes: { character: string; item: string }[]
+  requirements: { category: string; item: string }[]
+  pages: number
+}
+
+export interface BreakdownData {
+  scenes: BreakdownScene[]
+  characters: { name: string; description: string; scenes: number[]; pages: number }[]
+  locations: { name: string; intExt: string[]; times: string[]; scenes: number[]; pages: number }[]
+  props: { name: string; scenes: number[] }[]
+  costumes: { character: string; item: string; scenes: number[] }[]
+  requirements: { category: string; item: string; scenes: number[] }[]
+  totals: { scenes: number; pages: number; characters: number; locations: number; dayScenes: number; nightScenes: number; interiors: number; exteriors: number; shootDays: number; pagesPerDay: number }
+}
+
+type Change = { added: string[]; removed: string[] }
+
+/** What a screenplay revision changed, and what it means for the budget and the schedule */
+export interface RevisionImpact {
+  fromVersion: number
+  toVersion: number
+  summary: string
+  scenes: { added: { number: number; heading: string }[]; removed: { number: number; heading: string }[]; changed: { number: number; heading: string; before: number; changes: string[] }[]; unchanged: number }
+  characters: Change & { affected: { name: string; scenes: number[] }[] }
+  locations: Change & { affected: { name: string; scenes: number[] }[] }
+  props: Change
+  costumes: Change
+  requirements: Change
+  production: Record<'scenes' | 'pages' | 'shootDays' | 'characters' | 'locations' | 'nightScenes' | 'exteriors', { before: number; after: number }>
+  budget: string[]
+  schedule: string[]
+}
+
+export interface Breakdown {
+  version: number
+  source: 'screenplay' | 'document'
+  sourceName: string
+  documentId?: string | null
+  createdBy: string
+  createdAt: string
+  data: BreakdownData
+  impact: RevisionImpact | Record<string, never>
+  /** The film's screenplay changed since this breakdown */
+  stale: boolean
+}
+
+export interface BreakdownState {
+  breakdown: Breakdown | null
+  versions: { version: number; source: string; sourceName: string; createdBy: string; createdAt: string; summary: string; scenes: number }[]
+  screenplayAvailable: boolean
+  job: Job | null
+}
+
+export interface TeamMember {
+  id: string
+  email: string
+  role: string
+  canEdit: boolean
+  status: 'invited' | 'active'
+  invitedBy: string
+  createdAt: string
+}
+
+export interface Team {
+  ownerEmail: string
+  members: TeamMember[]
+  me: ProjectAccess & { email: string }
+  /** role id → label */
+  roles: Record<string, string>
+}
+
+export interface Invitation {
+  id: string
+  projectId: string
+  projectTitle: string
+  role: string
+  canEdit: boolean
+  invitedBy: string
+  createdAt: string
 }
 
 export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'needs_review'
@@ -166,6 +270,7 @@ export interface Job {
   result: Record<string, unknown>
   cost: number
   error: string
+  createdAt?: string
   updatedAt?: string
 }
 
@@ -385,6 +490,11 @@ export interface ProjectSummary {
   logline: string
   thumbnailUrl: string | null
   assetCount: number
+  /** Your role on the film: "owner", or the team role you were invited with */
+  role?: string
+  /** Someone else's film you were invited to */
+  shared?: boolean
+  ownerEmail?: string
   createdAt: string
   updatedAt: string
 }

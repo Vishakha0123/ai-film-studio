@@ -1135,3 +1135,123 @@ test('full stack: the "Make" choice — Screenplay only opens the Screenplay pag
   await page.getByTestId('nav-lyrics').click()
   await expect(page.getByTestId('panel-only-part')).toBeVisible()
 })
+
+const BUS_SCRIPT = `INT. MEERA'S HOUSE - KITCHEN - DAY
+
+Meera chops onions. Her phone buzzes on the counter.
+
+MEERA
+Not now, Amma.
+
+ARJUN
+Meera! The bus is leaving!
+
+EXT. BUS STAND - DAY
+
+A crowd waits in the heat. Arjun holds two tickets and a suitcase.
+
+ARJUN
+We will miss it again.
+
+INT. TEMPLE - EVENING
+
+Meera lights a candle. Arjun watches from the door.
+
+PRIEST
+The gods are patient. Are you?
+`
+const BUS_SCRIPT_V2 = BUS_SCRIPT.replace('EXT. BUS STAND - DAY\n\nA crowd waits in the heat.', 'EXT. BUS STAND - NIGHT\n\nHeavy rain. A crowd waits under one light.')
+  + `
+EXT. RAILWAY STATION - NIGHT
+
+RAVI runs along the platform with a letter.
+
+RAVI
+Meera! Wait!
+`
+
+test('full stack: upload a screenplay → AI breakdown → upload a new draft → what the revision affects', async ({ page }) => {
+  await preparePage(page)
+  const email = 'breakdown@dev.local'
+  await page.addInitScript(e => localStorage.setItem('cineai.token', `dev:${e}`), email)
+  await page.goto('/director/breakdown')
+  await expect(page.getByTestId('panel-breakdown')).toBeVisible()
+
+  // No film open: the uploaded screenplay starts a project of its own
+  let chooser = page.waitForEvent('filechooser')
+  await page.getByTestId('breakdown-upload').click()
+  await (await chooser).setFiles({ name: 'bus-stand.fountain', mimeType: 'text/plain', buffer: Buffer.from(BUS_SCRIPT) })
+  await expect(page.getByTestId('breakdown-scene')).toHaveCount(3, { timeout: 20_000 })
+  await expect(page.getByTestId('breakdown-scene').nth(1)).toContainText('EXT. BUS STAND - DAY')
+  await expect(page.getByTestId('breakdown-totals')).toContainText('Scenes')
+  await page.getByTestId('breakdown-tab-cast').click()
+  await expect(page.getByRole('cell', { name: /PRIEST/ })).toBeVisible()
+  await page.getByTestId('breakdown-tab-props').click()
+  await expect(page.getByRole('cell', { name: 'suitcase' })).toBeVisible()
+
+  // A new draft: rain at night, and a new scene with a new character
+  chooser = page.waitForEvent('filechooser')
+  await page.getByTestId('breakdown-upload-draft').click()
+  await (await chooser).setFiles({ name: 'bus-stand-v2.fountain', mimeType: 'text/plain', buffer: Buffer.from(BUS_SCRIPT_V2) })
+  const impact = page.getByTestId('revision-impact')
+  await expect(impact).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('revision-summary')).toContainText('1 scene changed, 1 added')
+  await expect(impact).toContainText('Time: DAY → NIGHT')
+  await expect(impact).toContainText('New scene 4 — EXT. RAILWAY STATION - NIGHT')
+  await expect(impact).toContainText('RAVI (new)')
+  await expect(impact).toContainText('New location “RAILWAY STATION”')
+  await expect(impact).toContainText('Scene 2 moved from DAY to NIGHT.')
+  await expect(impact).toContainText('Special effects: Rain')
+})
+
+test('full stack: team — the owner invites a writer, who accepts, works on the same film and breaks down its screenplay', async ({ page, request }) => {
+  await preparePage(page)
+  const owner = 'team-owner@dev.local'
+  const writer = 'team-writer@dev.local'
+  const as = (e: string) => ({ Authorization: `Bearer dev:${e}` })
+
+  // The owner's film, with a screenplay
+  const p = await (await request.post(`${API}/api/v1/projects`, { headers: as(owner), data: { genres: ['Drama'] } })).json()
+  await request.post(`${API}/api/v1/projects/${p.id}/brief`, { headers: as(owner), data: { prompt: 'Two friends keep missing the bus', genres: ['Drama'] } })
+  await request.post(`${API}/api/v1/projects/${p.id}/plan`, { headers: as(owner), data: {} })
+  await expect.poll(async () => (await (await request.get(`${API}/api/v1/projects/${p.id}`, { headers: as(owner) })).json()).memory?.title ?? '').not.toBe('')
+  await request.patch(`${API}/api/v1/projects/${p.id}/memory`, { headers: as(owner), data: { screenplay: BUS_SCRIPT } })
+
+  // Owner: open the film → Team → invite the writer
+  await page.goto('/')
+  await page.evaluate(e => localStorage.setItem('cineai.token', `dev:${e}`), owner)
+  await page.goto(`/projects/${p.id}`)
+  await page.getByRole('button', { name: 'Open in Director' }).click()
+  await page.getByTestId('nav-team').click()
+  await expect(page.getByTestId('panel-team')).toBeVisible()
+  await page.getByTestId('team-email').fill(writer)
+  await page.getByTestId('team-role').selectOption('writer')
+  await page.getByTestId('team-invite-button').click()
+  await expect(page.getByTestId('team-notice')).toContainText(`Invited ${writer}`)
+  await expect(page.getByTestId('team-member')).toHaveAttribute('data-status', 'invited')
+
+  // Writer: sign in → the invitation is in Projects → accept → the shared film opens in the Director
+  await page.evaluate(e => localStorage.setItem('cineai.token', `dev:${e}`), writer)
+  await page.goto('/projects')
+  await expect(page.getByTestId('invitation')).toContainText(`${owner} invited you to`)
+  await page.getByTestId('invitation-accept').click()
+  await expect(page.getByTestId('shared-badge')).toContainText('Shared · Writer')
+  await expect(page.getByText(`Owner: ${owner}`)).toBeVisible()
+  await page.getByRole('button', { name: /^Open / }).first().click()
+  await page.getByRole('button', { name: 'Open in Director' }).click()
+  await page.getByTestId('nav-breakdown').click()
+  await page.getByTestId('breakdown-from-film').click()
+  await expect(page.getByTestId('breakdown-scene')).toHaveCount(3, { timeout: 20_000 })
+  await expect(page.getByTestId('panel-breakdown')).toContainText(`by ${writer}`)
+  await page.getByTestId('nav-team').click()
+  await expect(page.getByTestId('panel-team')).toContainText('as Writer with edit access')
+
+  // The owner sees the writer's breakdown; a view-only member can read but not change the film
+  const state = await (await request.get(`${API}/api/v1/projects/${p.id}/breakdown`, { headers: as(owner) })).json()
+  expect(state.breakdown.createdBy).toBe(writer)
+  await request.post(`${API}/api/v1/projects/${p.id}/team`, { headers: as(owner), data: { email: 'team-viewer@dev.local', role: 'editor', canEdit: false } })
+  const [inv] = await (await request.get(`${API}/api/v1/invitations`, { headers: as('team-viewer@dev.local') })).json()
+  await request.post(`${API}/api/v1/invitations/${inv.id}/accept`, { headers: as('team-viewer@dev.local') })
+  expect((await request.get(`${API}/api/v1/projects/${p.id}`, { headers: as('team-viewer@dev.local') })).status()).toBe(200)
+  expect((await request.patch(`${API}/api/v1/projects/${p.id}/memory`, { headers: as('team-viewer@dev.local'), data: { screenplay: 'x' } })).status()).toBe(403)
+})

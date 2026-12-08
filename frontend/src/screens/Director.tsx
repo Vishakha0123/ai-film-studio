@@ -13,6 +13,8 @@ import Scenes from '../panels/Scenes'
 import Storyboard from '../panels/Storyboard'
 import Audio from '../panels/Audio'
 import Music from '../panels/Music'
+import Breakdown from '../panels/Breakdown'
+import Team from '../panels/Team'
 import { useFilm, useStudio } from '../studio'
 import { DEMO_MODE, approveStep, assertCompleted, getProject, planProject, waitForJob } from '../api'
 import { PART_NAME, PART_PANEL, type OnlyPart } from '../lib/onlyPart'
@@ -31,6 +33,8 @@ export const PANEL_TITLES: Record<Panel, string> = {
   storyboard: 'Storyboard',
   audio: 'Audio',
   music: 'Music',
+  breakdown: 'Script Breakdown',
+  team: 'Team',
 }
 
 /** The sections a one-part film shows (the creator asked only for its story, screenplay or songs). */
@@ -39,6 +43,9 @@ export const ONLY_PANELS: Record<OnlyPart, Panel[]> = {
   screenplay: ['screenplay', 'dialogue', 'characters'],
   lyrics: ['lyrics'],
 }
+
+/** Production pages: they work without a planned film (upload a screenplay, invite the team) and in one-part films. */
+export const PRODUCTION_PANELS: Panel[] = ['breakdown', 'team']
 
 /** Panel the Director opens after each AI step (matches the Figma prototype flow). */
 export const PANEL_ORDER: Panel[] = ['story', 'characters', 'screenplay', 'dialogue', 'lyrics', 'scenes', 'storyboard', 'audio']
@@ -77,10 +84,11 @@ export default function Director({ navigate, panel, setPanel, progress, setProgr
   const { project, preferences } = useStudio()
   const routerNavigate = useNavigate()
   const only = (!DEMO_MODE && project?.memory?.only) || ''
-  const hiddenByOnly = !!only && panel !== 'chat' && panel !== 'music' && !ONLY_PANELS[only].includes(panel)
+  const hiddenByOnly = !!only && panel !== 'chat' && panel !== 'music' && !PRODUCTION_PANELS.includes(panel) && !ONLY_PANELS[only].includes(panel)
   const title = panel === 'chat' ? directorTitle(preferences.displayName) : PANEL_TITLES[panel]
   // Live mode with no planned film yet: panels explain how to start instead of showing the sample film.
-  const needsFilm = !DEMO_MODE && !project?.memory && panel !== 'chat' && panel !== 'music'
+  const needsFilm = !DEMO_MODE && !project?.memory && panel !== 'chat' && panel !== 'music' && !PRODUCTION_PANELS.includes(panel)
+  const viewOnly = !!project?.access && !project.access.canEdit
 
   const advance = () => {
     const next = PANEL_ORDER[progress]
@@ -148,6 +156,11 @@ export default function Director({ navigate, panel, setPanel, progress, setProgr
               </svg>
             </button>
             <h1 className="text-sm font-semibold truncate" style={{ color: '#d4d4d8' }} data-testid="panel-title">{title}</h1>
+            {viewOnly && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full font-medium whitespace-nowrap" style={{ backgroundColor: 'rgba(249,115,22,0.12)', color: '#fdba74' }} title="You can view this film. Ask the owner for edit access to change it." data-testid="view-only-badge">
+                View only
+              </span>
+            )}
             {progress > 0 && (
               <span className="hidden sm:inline text-[10px] px-2 py-0.5 rounded-full font-medium whitespace-nowrap" style={{ backgroundColor: 'rgba(212,168,75,0.1)', color: '#d4a84b' }} data-testid="film-badge">
                 {film.title}
@@ -196,6 +209,8 @@ export default function Director({ navigate, panel, setPanel, progress, setProgr
               {!needsFilm && !hiddenByOnly && panel === 'scenes' && <FullFilmGate kind="scenes"><Scenes onGenerate={handleGenerate} /></FullFilmGate>}
               {!needsFilm && !hiddenByOnly && panel === 'storyboard' && <FullFilmGate kind="storyboard"><Storyboard onGenerate={handleGenerate} /></FullFilmGate>}
               {!needsFilm && !hiddenByOnly && panel === 'audio' && <Audio />}
+              {panel === 'breakdown' && <Breakdown />}
+              {panel === 'team' && <Team />}
               <div className={panel === 'music' ? 'h-full' : 'hidden'}><Music active={panel === 'music'} /></div>
             </div>
 

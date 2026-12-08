@@ -10,7 +10,7 @@ import json
 import httpx
 
 from app.config import get_settings
-from app.prompts import EDIT, FILM_OUTLINE, ONE_PART, PLAN_FILM, SCENE_BREAKDOWN, FILM_TREATMENT, TRANSLATE_FILM, render
+from app.prompts import EDIT, FILM_OUTLINE, ONE_PART, PLAN_FILM, SCENE_BREAKDOWN, SCRIPT_BREAKDOWN, FILM_TREATMENT, TRANSLATE_FILM, render
 from app.providers._json import extract_json
 from app.providers.base import ProviderError, ProviderResult, STTProvider, StoryProvider, TTSProvider
 from app.services.languages import describe
@@ -133,6 +133,12 @@ class SarvamStory(StoryProvider):
                         bible=json.dumps(bible, ensure_ascii=False)[:14000], scene=json.dumps(scene, ensure_ascii=False),
                         previous=previous or "(this is the first scene)", next=next_scene or "(this is the last scene)",
                         direction=direction or "(none — write it from the outline)")
+        return await self._chat(prompt, effort_setting=get_settings().SARVAM_EDIT_REASONING_EFFORT)
+
+    async def break_down_script(self, text: str, *, first_scene: int, numbered: bool) -> ProviderResult:
+        note = ("The pages are split into scenes marked \"### SCENE n\". Return one entry per marked scene, with that number."
+                if numbered else f"Number the scenes from {first_scene} in the order they appear.")
+        prompt = render(SCRIPT_BREAKDOWN, numbering_note=note, text=text)
         return await self._chat(prompt, effort_setting=get_settings().SARVAM_EDIT_REASONING_EFFORT)
 
     async def translate_film(self, memory: dict, language: str) -> ProviderResult:

@@ -1,4 +1,4 @@
-"""REST API (report section 28). Every route checks that the project belongs to the caller."""
+"""REST API (report section 28). Every route checks that the caller owns the project or is on its team."""
 
 import json
 from typing import Literal
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_db
-from app.models import AIJob, Asset, FilmProduction, Project, ProjectDocument, UsageEvent, User, WorkflowStep
+from app.models import AIJob, Asset, FilmProduction, Project, ProjectDocument, ProjectMember, ScriptBreakdown, UsageEvent, User, WorkflowStep
 from app.schemas import (ApproveRequest, AssetListItem, AssetOut, Brief, CostEstimate, DocumentOut, EditRequest, FilmProject, Transcript,
                          BulkDeleteRequest, BulkDeleteResult, CharacterInput, MemoryPatch, GenerateRequest, JobOut, LanguageVersionOut, LanguageVersionRequest, Me, PlanRequest, Preferences, ProjectCreate, ProjectOut, ProjectSummary,
                          ProjectUpdate, RenderRequest, VoicePreviewRequest, ChatLog)
@@ -21,6 +21,7 @@ from app.services import storage
 from app.services.documents import MAX_FILES_PER_PROJECT, DocumentError, validate_and_extract
 from app.services.jobs import create_job, dispatch
 from app.services.languages import LANGUAGES, is_supported
+from app.services.access import Need, access_of, project_access, shared_project_ids
 from app.services.pipeline import EDIT_DEPENDENTS, LOOK_FIELDS, estimate, mark_outdated, queue_portraits, validate_film
 from app.services.portraits import real_images_available
 from app.services import reference_portraits
@@ -30,11 +31,12 @@ from app.services.voices import VOICES, preview_line
 router = APIRouter()
 
 
-def _own_project(db: Session, project_id: str, user: CurrentUser) -> Project:
-    project = db.get(Project, project_id)
-    if project is None or project.user_id != user.id:  # same 404 either way: don't leak existence
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Project not found")
-    return project
+def _own_project(db: Session, project_id: str, user: CurrentUser, need: Need = "edit") -> Project:
+    """The film, if the caller may do this with it: its owner, or a team member (services.access).
+    The caller's access is kept on the object so the reply tells the studio what they may do."""
+    acc = project_access(db, project_id, user, need)
+    acc.project.caller_access = acc.out()
+    return acc.project
 
 
 def _memory_with_assets(project: Project) -> dict | None:
@@ -67,9 +69,10 @@ def _memory_with_assets(project: Project) -> dict | None:
     return mem
 
 
-def _project_out(project: Project) -> ProjectOut:
+def _project_out(project: Project, access: dict | None = None) -> ProjectOut:
     mem = _memory_with_assets(project)
     return ProjectOut(
+        access=access or getattr(project, "caller_access", None) or {"role": "owner", "canEdit": True, "canManage": True, "isOwner": True},
         id=project.id, title=project.title, genre=project.genre, language=project.language, status=project.status,
         brief={k: v for k, v in (project.brief or {}).items() if k != "chat"},
         memory=FilmProject.model_validate(mem) if mem else None,
@@ -121,6 +124,7 @@ def delete_my_account(db: Session = Depends(get_db), user: CurrentUser = Depends
     for p in db.scalars(select(Project).where(Project.user_id == user.id)).all():
         _remove_project(db, p)
     db.query(UsageEvent).filter(UsageEvent.user_id == user.id).delete()
+    db.query(ProjectMember).filter(ProjectMember.user_id == user.id).delete()
     row = db.get(User, user.id)
     if row:
         db.delete(row)
@@ -154,18 +158,29 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db), user: Cur
     return _project_out(project)
 
 
-def _summary(p: Project) -> ProjectSummary:
+def _summary(p: Project, role: str = "owner", owner_email: str = "") -> ProjectSummary:
     ready = [a for a in p.assets if a.status in ("ready", "outdated")]
     frames = sorted((a for a in ready if a.type == "storyboard_image"), key=lambda a: (a.ref, -a.version))
     return ProjectSummary(id=p.id, title=p.title, genre=p.genre, status=p.status, language=p.language or "en",
                           logline=(p.memory or {}).get("logline", ""), thumbnail_url=frames[0].url if frames else None,
-                          asset_count=len(ready), created_at=p.created_at, updated_at=p.updated_at)
+                          asset_count=len(ready), created_at=p.created_at, updated_at=p.updated_at,
+                          role=role, shared=role != "owner", owner_email=owner_email)
 
 
 @router.get("/projects", response_model=list[ProjectSummary])
 def list_projects(db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    rows = db.scalars(select(Project).where(Project.user_id == user.id).order_by(Project.updated_at.desc())).all()
-    return [_summary(p) for p in rows]
+    """Your films and the films you were invited to (newest change first)."""
+    shared = shared_project_ids(db, user)
+    rows = db.scalars(select(Project).where((Project.user_id == user.id) | Project.id.in_(shared))
+                      .order_by(Project.updated_at.desc())).all()
+    out = []
+    for p in rows:
+        if p.user_id == user.id:
+            out.append(_summary(p))
+        elif acc := access_of(db, p, user):
+            owner = db.get(User, p.user_id)
+            out.append(_summary(p, acc.role, owner.email if owner else ""))
+    return out
 
 
 @router.patch("/projects/{project_id}", response_model=ProjectOut)
@@ -184,6 +199,8 @@ def _remove_project(db: Session, project: Project) -> None:
     db.query(AIJob).filter(AIJob.project_id == project.id).delete()
     db.query(WorkflowStep).filter(WorkflowStep.project_id == project.id).delete()
     db.query(ProjectDocument).filter(ProjectDocument.project_id == project.id).delete()
+    db.query(ProjectMember).filter(ProjectMember.project_id == project.id).delete()
+    db.query(ScriptBreakdown).filter(ScriptBreakdown.project_id == project.id).delete()
     for prod in db.scalars(select(FilmProduction).where(FilmProduction.project_id == project.id)).all():
         db.delete(prod)  # its scenes and shots go with it
     db.delete(project)  # assets cascade
@@ -191,7 +208,7 @@ def _remove_project(db: Session, project: Project) -> None:
 
 @router.delete("/projects/{project_id}", status_code=204)
 def delete_project(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    _remove_project(db, _own_project(db, project_id, user))
+    _remove_project(db, _own_project(db, project_id, user, "owner"))
     db.commit()
 
 
@@ -211,7 +228,8 @@ def delete_projects(body: BulkDeleteRequest, db: Session = Depends(get_db), user
 def list_assets(project_id: str | None = None, type: str | None = None, db: Session = Depends(get_db),
                 user: CurrentUser = Depends(get_current_user)):
     q = (select(Asset, Project.title).join(Project, Asset.project_id == Project.id)
-         .where(Project.user_id == user.id, Asset.status.in_(("ready", "outdated"))))
+         .where((Project.user_id == user.id) | Project.id.in_(shared_project_ids(db, user)),
+                Asset.status.in_(("ready", "outdated"))))
     if project_id:
         q = q.where(Asset.project_id == project_id)
     if type:
@@ -223,7 +241,7 @@ def list_assets(project_id: str | None = None, type: str | None = None, db: Sess
 
 @router.get("/projects/{project_id}", response_model=ProjectOut)
 def get_project(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    return _project_out(_own_project(db, project_id, user))
+    return _project_out(_own_project(db, project_id, user, "view"))
 
 
 @router.post("/projects/{project_id}/brief", response_model=ProjectOut)
@@ -243,7 +261,7 @@ def create_language_version(project_id: str, body: LanguageVersionRequest, backg
                             db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user),
                             settings: Settings = Depends(get_settings)):
     """Same film, another language — without the creator retyping the idea. Keeps the original."""
-    source = _own_project(db, project_id, user)
+    source = _own_project(db, project_id, user, "view")
     if not is_supported(body.language):
         raise HTTPException(400, detail=f"Unsupported language. Choose one of: {', '.join(LANGUAGES)}")
     if body.language == source.language:
@@ -423,7 +441,7 @@ def approve(project_id: str, body: ApproveRequest, db: Session = Depends(get_db)
 @router.get("/projects/{project_id}/estimate", response_model=CostEstimate)
 def cost_estimate(project_id: str, quality: str = "draft", db: Session = Depends(get_db),
                   user: CurrentUser = Depends(get_current_user)):
-    project = _own_project(db, project_id, user)
+    project = _own_project(db, project_id, user, "view")
     return CostEstimate.model_validate(estimate(project.memory or {}, "final" if quality == "final" else "draft"))
 
 
@@ -494,7 +512,7 @@ def save_chat(project_id: str, body: ChatLog, db: Session = Depends(get_db), use
 def project_jobs(project_id: str, active: bool = False, db: Session = Depends(get_db),
                  user: CurrentUser = Depends(get_current_user)):
     """The film's jobs, newest first (active=true: only ones still queued or running) — lets a refreshed page pick up where it was."""
-    _own_project(db, project_id, user)
+    _own_project(db, project_id, user, "view")
     q = select(AIJob).where(AIJob.project_id == project_id, AIJob.user_id == user.id)
     if active:
         q = q.where(AIJob.status.in_(("queued", "running")))
@@ -557,7 +575,7 @@ async def upload_document(project_id: str, file: UploadFile = File(...), db: Ses
 
 @router.get("/projects/{project_id}/documents", response_model=list[DocumentOut])
 def list_documents(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    project = _own_project(db, project_id, user)
+    project = _own_project(db, project_id, user, "view")
     rows = db.scalars(select(ProjectDocument).where(ProjectDocument.project_id == project.id)
                       .order_by(ProjectDocument.created_at)).all()
     return [_doc_out(d) for d in rows]
@@ -597,7 +615,7 @@ def download_film_script(project_id: str, format: Literal["txt", "pdf"] = "txt",
     """The film's script — story, characters, screenplay, dialogue, scenes and songs — as a text file or a PDF.
     Works for every film, a 1-minute short included. ?part= gives just the story, the screenplay or the songs."""
     from app.services.short_script import PART_KINDS, download_headers, has_script, only_part, short_script_pdf, short_script_text
-    project = _own_project(db, project_id, user)
+    project = _own_project(db, project_id, user, "view")
     memory = project.memory or {}
     if part:
         memory = only_part(memory, part)

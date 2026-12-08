@@ -302,6 +302,13 @@ class AssetOut(Schema):
     meta: dict = {}
 
 
+class ProjectAccess(Schema):
+    role: str = "owner"   # "owner" or the team role (director, producer, writer …)
+    can_edit: bool = True
+    can_manage: bool = True
+    is_owner: bool = True
+
+
 class ProjectOut(Schema):
     id: str
     title: str
@@ -312,6 +319,7 @@ class ProjectOut(Schema):
     memory: FilmProject | None
     assets: list[AssetOut] = []
     chat: list[dict] = []
+    access: ProjectAccess = ProjectAccess()
     created_at: UTCDateTime
     updated_at: UTCDateTime
 
@@ -325,6 +333,9 @@ class ProjectSummary(Schema):
     logline: str = ""
     thumbnail_url: str | None = None
     asset_count: int = 0
+    role: str = "owner"          # your role on the film
+    shared: bool = False         # someone else's film you were invited to
+    owner_email: str = ""
     created_at: UTCDateTime
     updated_at: UTCDateTime
 
