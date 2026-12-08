@@ -303,3 +303,16 @@ def test_declining_and_deleting_cleans_up(client):
     assert client.delete(f"/api/v1/projects/{pid}", headers=OWNER).status_code == 204
     assert client.get("/api/v1/projects", headers=WRITER).json() == []
     assert client.get("/api/v1/invitations", headers=WRITER).json() == []
+
+
+def test_a_scene_moved_to_night_is_changed_even_when_another_scene_is_cut(client):
+    pid = _film(client)
+    _run_breakdown(client, pid)
+    v2 = (SCRIPT_V1.split("INT. TEMPLE")[0]
+          .replace("EXT. BUS STAND - DAY\n\nA crowd waits in the heat.", "EXT. BUS STAND - NIGHT\n\nHeavy rain. A crowd waits."))
+    client.patch(f"/api/v1/projects/{pid}/memory", json={"screenplay": v2}, headers=auth())
+    _run_breakdown(client, pid)
+    imp = client.get(f"/api/v1/projects/{pid}/breakdown", headers=auth()).json()["breakdown"]["impact"]
+    assert [c["number"] for c in imp["scenes"]["changed"]] == [2]
+    assert "Time: DAY → NIGHT" in imp["scenes"]["changed"][0]["changes"]
+    assert imp["scenes"]["removed"] == [{"number": 3, "heading": "INT. TEMPLE - EVENING"}] and imp["scenes"]["added"] == []

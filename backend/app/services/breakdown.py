@@ -295,14 +295,18 @@ def _align(old: list[dict], new: list[dict]) -> tuple[list[tuple[dict, dict]], l
             same += list(zip(old[i1:i2], new[j1:j2]))
             continue
         olds, news = list(old[i1:i2]), list(new[j1:j2])
-        for n in list(news):  # a rewritten scene usually keeps its place
-            match = next((o for o in olds if _loc_key(o) == _loc_key(n) and (o["time"] == n["time"] or not o["time"])), None)
-            if match is None and len(olds) == len(news):
-                match = olds[news.index(n)] if news.index(n) < len(olds) else None
-            if match is not None:
-                olds.remove(match)
-                news.remove(n)
-                changed.append((match, n))
+        # A rewritten scene usually keeps its place: same place and time first, then the same place at another time
+        for same_time in (True, False):
+            for n in list(news):
+                match = next((o for o in olds if _loc_key(o) and _loc_key(o) == _loc_key(n)
+                              and (o["time"] == n["time"] or not same_time)), None)
+                if match is not None:
+                    olds.remove(match)
+                    news.remove(n)
+                    changed.append((match, n))
+        if olds and len(olds) == len(news):  # the rest, in order (a scene that moved somewhere else)
+            changed += list(zip(olds, news))
+            olds, news = [], []
         added += news
         removed += olds
     return same, added, removed, changed
@@ -436,7 +440,8 @@ def impact(old: dict, new: dict, from_version: int, to_version: int) -> dict:
     return {
         "fromVersion": from_version, "toVersion": to_version, "summary": summary,
         "scenes": {"added": [_brief(s) for s in added], "removed": [_brief(s) for s in removed],
-                   "changed": [{**_brief(n), "before": o["number"], "changes": _scene_changes(o, n)} for o, n in changed],
+                   "changed": [{**_brief(n), "before": o["number"], "changes": _scene_changes(o, n)}
+                               for o, n in sorted(changed, key=lambda pair: pair[1]["number"])],
                    "unchanged": len(same)},
         "characters": {**chars, "affected": [{"name": k, "scenes": sorted(v)} for k, v in sorted(affected_chars.items())]},
         "locations": {**locs, "affected": [{"name": k, "scenes": sorted(v)} for k, v in sorted(affected_locs.items())]},

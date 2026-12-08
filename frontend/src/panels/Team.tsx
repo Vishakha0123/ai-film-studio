@@ -114,7 +114,7 @@ export default function Team() {
         </form>
       )}
 
-      <div className="rounded-xl border divide-y" style={{ borderColor: 'rgba(255,255,255,0.06)' }} data-testid="team-list">
+      <div className="rounded-xl border divide-y divide-white/5" style={{ borderColor: 'rgba(255,255,255,0.06)' }} data-testid="team-list">
         {team && (
           <Row email={team.ownerEmail} you={me?.isOwner} right={<span className="text-xs" style={{ color: GOLD }}>Owner · full access</span>} />
         )}
