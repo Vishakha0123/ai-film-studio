@@ -13,3 +13,4 @@ pypdf>=4
 Pillow>=10.1
 fpdf2>=2.8
 uharfbuzz>=0.39
+json-repair>=0.30  # mends slightly broken JSON from the story model
