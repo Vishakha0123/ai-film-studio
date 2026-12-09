@@ -62,7 +62,8 @@ class SarvamStory(StoryProvider):
         content = choice.get("message", {}).get("content") or ""
         usage = dict(body.get("usage") or {})
         try:
-            data = extract_json(content)
+            # A cut-off reply is asked again with more room; any other slightly-wrong JSON is mended
+            data = extract_json(content, repair=choice.get("finish_reason") != "length")
         except (ValueError, json.JSONDecodeError) as first_error:
             if choice.get("finish_reason") != "length":
                 raise ProviderError(f"Sarvam returned invalid JSON: {first_error}", transient=True) from first_error
@@ -74,7 +75,7 @@ class SarvamStory(StoryProvider):
                 if isinstance(v, int):
                     usage[k] = usage.get(k, 0) + v
             try:
-                data = extract_json(content)
+                data = extract_json(content, repair=choice.get("finish_reason") != "length")
             except (ValueError, json.JSONDecodeError) as e:
                 if choice.get("finish_reason") == "length":
                     raise ProviderError("The film was too long for the story model to finish in one reply. "

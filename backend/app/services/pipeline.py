@@ -203,11 +203,20 @@ async def task_plan(db: Session, job: AIJob, project: Project) -> dict:
     log.info("plan took %.1fs", time.monotonic() - started)
     record_usage(db, job, res)
     set_progress(db, job, "Writing story, characters and screenplay", 70)
-    try:
+    def check(data: object) -> dict:
         # Ages/genders the creator wrote for named characters in the prompt are kept exactly
-        memory = validate_film(reference_portraits.apply_prompt_facts(res.data, brief.get("prompt", "")) if isinstance(res.data, dict) else res.data)
-    except ValidationError as e:
-        raise NeedsReview(f"The story model returned an incomplete plan ({_problems(e)}). Try again.") from e
+        return validate_film(reference_portraits.apply_prompt_facts(data, brief.get("prompt", "")) if isinstance(data, dict) else data)
+    try:
+        memory = check(res.data)
+    except ValidationError as first:
+        log.warning("incomplete plan (%s): asking the story model once more", _problems(first))
+        set_progress(db, job, "The first draft came back incomplete. Writing it again", 70)
+        res = await with_retry(lambda: story_provider().plan_film(brief), job, db)
+        record_usage(db, job, res)
+        try:
+            memory = check(res.data)
+        except ValidationError as e:
+            raise NeedsReview(f"The story model returned an incomplete plan twice ({_problems(e)}). Please try again.") from e
     memory["songs"] = memory.get("songs", [])[:max(songs - 1, 0)]  # never more songs than were asked for
     if kept:
         memory = validate_film({**memory, **{k: v for k, v in kept.items() if k not in ("genre", "tone")}})
