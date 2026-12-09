@@ -35,6 +35,8 @@ export default function Breakdown() {
   const [busy, setBusy] = useState('')
   const [since, setSince] = useState<string | null>(null)
   const [error, setError] = useState('')
+  /** An older version opened from Revisions (null → the latest) */
+  const [viewing, setViewing] = useState<BreakdownT | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const canEdit = project?.access?.canEdit ?? true
   const projectId = project?.id
@@ -51,7 +53,7 @@ export default function Breakdown() {
     }
   }, [projectId])
 
-  useEffect(() => { setState(null); setError(''); void load() }, [load])
+  useEffect(() => { setState(null); setError(''); setViewing(null); void load() }, [load])
 
   // Someone on the team started a breakdown: follow it until it's done.
   const othersJob = state?.job && !busy ? state.job : null
@@ -67,6 +69,7 @@ export default function Breakdown() {
     assertCompleted(done)
     const s = await getBreakdown(id)
     setState(s)
+    setViewing(null)
     if (s.breakdown?.impact && 'summary' in s.breakdown.impact) setTab('revisions')
     else setTab('scenes')
   }
@@ -111,7 +114,9 @@ export default function Breakdown() {
     <input ref={fileRef} type="file" accept={SCRIPT_ACCEPT} className="hidden" data-testid="breakdown-file"
       onChange={e => { const f = e.target.files?.[0]; if (f) void upload(f) }} />
   )
-  const b = state?.breakdown ?? null
+  const latest = state?.breakdown ?? null
+  const b = viewing ?? latest
+  const old = !!viewing && viewing.version !== latest?.version
   const working = busy || (othersJob ? othersJob.stage || 'A team member is breaking down the script' : '')
 
   return (
@@ -127,7 +132,7 @@ export default function Breakdown() {
                 : 'Scenes, cast, locations, props, costumes and production needs — read from the screenplay.'}
             </p>
           </div>
-          {b && canEdit && !working && (
+          {b && canEdit && !working && !old && (
             <div className="flex flex-wrap gap-2">
               {state?.screenplayAvailable && (
                 <button onClick={() => void run()} className="px-3 py-2 rounded-lg text-xs font-medium border" style={{ borderColor: 'rgba(255,255,255,0.1)', color: '#d4d4d8' }} data-testid="breakdown-rerun">
@@ -158,7 +163,16 @@ export default function Breakdown() {
           <Start canEdit screenplay={false} onFilm={() => undefined} onUpload={() => fileRef.current?.click()} />
         )}
 
-        {b?.stale && (
+        {old && b && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border" data-testid="breakdown-old-version" style={{ borderColor: 'rgba(139,124,246,0.35)', backgroundColor: 'rgba(139,124,246,0.08)' }}>
+            <p className="text-sm" style={{ color: '#c4b5fd' }}>You're looking at version {b.version}, an earlier breakdown. The latest is version {latest?.version}.</p>
+            <button onClick={() => { setViewing(null); setTab('scenes') }} className="px-4 py-2 rounded-lg text-xs font-semibold" style={{ backgroundColor: '#8b7cf6', color: '#09090b' }} data-testid="breakdown-back-latest">
+              Back to the latest
+            </button>
+          </div>
+        )}
+
+        {!old && b?.stale && (
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border" data-testid="breakdown-stale" style={{ borderColor: 'rgba(249,115,22,0.35)', backgroundColor: 'rgba(249,115,22,0.07)' }}>
             <div>
               <p className="text-sm font-medium" style={{ color: '#fdba74' }}>The screenplay has changed since this breakdown</p>
@@ -190,7 +204,9 @@ export default function Breakdown() {
             {tab === 'props' && <ListTable head={['Prop', 'Scenes']} rows={b.data.props.map(p => [p.name, scenesList(p.scenes)])} empty="No props listed in the script." />}
             {tab === 'costumes' && <ListTable head={['Character', 'Costume', 'Scenes']} rows={b.data.costumes.map(c => [c.character || '—', c.item, scenesList(c.scenes)])} empty="The script doesn't call for specific costumes." />}
             {tab === 'requirements' && <ListTable head={['Department', 'Need', 'Scenes']} rows={b.data.requirements.map(r => [r.category, r.item, scenesList(r.scenes)])} empty="No special production needs found." />}
-            {tab === 'revisions' && projectId && <Revisions projectId={projectId} state={state!} current={b} />}
+            {tab === 'revisions' && projectId && latest && (
+              <Revisions projectId={projectId} state={state!} current={b} latest={latest} onView={v => { setViewing(v.version === latest.version ? null : v); setTab('scenes') }} />
+            )}
           </>
         )}
       </div>
@@ -290,7 +306,9 @@ function ListTable({ head, rows, empty }: { head: string[]; rows: React.ReactNod
 
 /* ---------------------------------------------------------------- Script Revision Intelligence */
 
-function Revisions({ projectId, state, current }: { projectId: string; state: BreakdownState; current: BreakdownT }) {
+function Revisions({ projectId, state, current, latest, onView }: {
+  projectId: string; state: BreakdownState; current: BreakdownT; latest: BreakdownT; onView: (b: BreakdownT) => void
+}) {
   const [version, setVersion] = useState(current.version)
   const [shown, setShown] = useState<BreakdownT>(current)
   const [error, setError] = useState('')
@@ -299,6 +317,7 @@ function Revisions({ projectId, state, current }: { projectId: string; state: Br
     setVersion(v)
     setError('')
     if (v === current.version) return setShown(current)
+    if (v === latest.version) return setShown(latest)
     try {
       const s = await getBreakdown(projectId, v)
       if (s.breakdown) setShown(s.breakdown)
@@ -325,8 +344,27 @@ function Revisions({ projectId, state, current }: { projectId: string; state: Br
       </ol>
       <div className="space-y-4">
         {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
+        <VersionCard b={shown} open={shown.version === current.version} latest={shown.version === latest.version} onView={() => onView(shown)} />
         {!impact ? <Note>Version {shown.version} is the first breakdown — there's nothing earlier to compare it with.</Note> : <Impact impact={impact} />}
       </div>
+    </div>
+  )
+}
+
+/** What a version holds, with a button to open its scenes, cast and lists. */
+function VersionCard({ b, open, latest, onView }: { b: BreakdownT; open: boolean; latest: boolean; onView: () => void }) {
+  const t = b.data.totals
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border" style={{ borderColor: 'rgba(255,255,255,0.08)', backgroundColor: '#111113' }} data-testid="version-card">
+      <div>
+        <p className="text-sm font-medium" style={{ color: '#f4f0ea' }}>Version {b.version}{latest ? ' (latest)' : ''} · {b.sourceName}</p>
+        <p className="text-xs text-zinc-500">{t.scenes} scene{t.scenes === 1 ? '' : 's'} · {formatPages(t.pages)} pages · {t.characters} cast · {t.locations} location{t.locations === 1 ? '' : 's'} · by {b.createdBy || '—'}</p>
+      </div>
+      {!open && (
+        <button onClick={onView} className="px-3 py-2 rounded-lg text-xs font-medium border" style={{ borderColor: 'rgba(212,168,75,0.3)', color: GOLD }} data-testid="version-view">
+          {latest ? 'Back to the latest' : 'View this version'}
+        </button>
+      )}
     </div>
   )
 }

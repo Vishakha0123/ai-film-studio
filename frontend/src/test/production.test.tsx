@@ -143,6 +143,25 @@ describe('Script Revision Intelligence', () => {
     expect(impact).toHaveTextContent('Prop: letter')
   })
 
+  it('opens an earlier version from Revisions and goes back to the latest', async () => {
+    const v1 = state().breakdown!
+    const older = { ...v1, version: 1, sourceName: 'script-v1.txt', impact: {}, data: { ...v1.data, scenes: [scene(1, 'INT. TEMPLE - EVENING')], totals: { ...v1.data.totals, scenes: 1 } } }
+    api.getBreakdown.mockImplementation((_id: string, version?: number) =>
+      Promise.resolve(version === 1 ? { ...state(), breakdown: older } : state()))
+    show(<Breakdown />)
+    await userEvent.click(await screen.findByTestId('breakdown-tab-revisions'))
+    await userEvent.click(screen.getByRole('button', { name: /Version 1/ }))
+    expect(await screen.findByTestId('version-card')).toHaveTextContent('Version 1 · script-v1.txt')
+    expect(screen.getByText(/nothing earlier to compare/)).toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('version-view'))
+    expect(screen.getByTestId('breakdown-old-version')).toHaveTextContent('version 1, an earlier breakdown')
+    expect(screen.getAllByTestId('breakdown-scene')).toHaveLength(1)
+    expect(screen.queryByTestId('breakdown-upload-draft')).toBeNull()
+    await userEvent.click(screen.getByTestId('breakdown-back-latest'))
+    expect(screen.queryByTestId('breakdown-old-version')).toBeNull()
+    expect(screen.getAllByTestId('breakdown-scene')).toHaveLength(2)
+  })
+
   it('view-only members see the breakdown without the buttons', async () => {
     api.getBreakdown.mockResolvedValue(state({}, true))
     show(<Breakdown />, project({ role: 'editor', canEdit: false, canManage: false, isOwner: false }))
