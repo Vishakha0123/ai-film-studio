@@ -316,3 +316,27 @@ def test_a_scene_moved_to_night_is_changed_even_when_another_scene_is_cut(client
     assert [c["number"] for c in imp["scenes"]["changed"]] == [2]
     assert "Time: DAY → NIGHT" in imp["scenes"]["changed"][0]["changes"]
     assert imp["scenes"]["removed"] == [{"number": 3, "heading": "INT. TEMPLE - EVENING"}] and imp["scenes"]["added"] == []
+
+
+def test_a_new_scene_in_place_of_a_cut_one_is_added_and_removed_not_changed(client):
+    pid = _film(client)
+    _run_breakdown(client, pid)
+    station = "EXT. RAILWAY STATION - NIGHT\n\nRAVI runs along the platform with a letter.\n\nRAVI\nMeera! Wait!\n"
+    client.patch(f"/api/v1/projects/{pid}/memory", json={"screenplay": SCRIPT_V1.split("INT. TEMPLE")[0] + station}, headers=auth())
+    _run_breakdown(client, pid)
+    imp = client.get(f"/api/v1/projects/{pid}/breakdown", headers=auth()).json()["breakdown"]["impact"]
+    assert imp["scenes"]["changed"] == []
+    assert imp["scenes"]["added"] == [{"number": 3, "heading": "EXT. RAILWAY STATION - NIGHT"}]
+    assert imp["scenes"]["removed"] == [{"number": 3, "heading": "INT. TEMPLE - EVENING"}]
+    assert imp["summary"].startswith("1 added, 1 removed.")
+
+
+def test_a_scene_moved_to_another_place_with_the_same_people_is_changed(client):
+    pid = _film(client)
+    _run_breakdown(client, pid)
+    moved = SCRIPT_V1.replace("INT. TEMPLE - EVENING", "EXT. TEMPLE TANK - EVENING")
+    client.patch(f"/api/v1/projects/{pid}/memory", json={"screenplay": moved}, headers=auth())
+    _run_breakdown(client, pid)
+    imp = client.get(f"/api/v1/projects/{pid}/breakdown", headers=auth()).json()["breakdown"]["impact"]
+    [changed] = imp["scenes"]["changed"]
+    assert changed["number"] == 3 and "Location: TEMPLE → TEMPLE TANK" in changed["changes"]

@@ -304,9 +304,13 @@ def _align(old: list[dict], new: list[dict]) -> tuple[list[tuple[dict, dict]], l
                     olds.remove(match)
                     news.remove(n)
                     changed.append((match, n))
-        if olds and len(olds) == len(news):  # the rest, in order (a scene that moved somewhere else)
-            changed += list(zip(olds, news))
-            olds, news = [], []
+        # A scene moved somewhere else still shares its people; a scene with nothing in common is a cut and a new one
+        for n in list(news):
+            match = next((o for o in olds if set(o["characters"]) & set(n["characters"])), None)
+            if match is not None:
+                olds.remove(match)
+                news.remove(n)
+                changed.append((match, n))
         added += news
         removed += olds
     return same, added, removed, changed
