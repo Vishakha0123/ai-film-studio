@@ -189,3 +189,35 @@ class FilmShot(TimestampMixin, Base):
     frame_asset_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     scene: Mapped[FilmScene] = relationship(back_populates="shots")
+
+
+# ---------------------------------------------------------------- Production: team and script breakdown
+
+class ProjectMember(TimestampMixin, Base):
+    """Someone the owner invited to work on the film. `user_id` is filled in when they accept."""
+    __tablename__ = "project_members"
+    __table_args__ = (UniqueConstraint("project_id", "email", name="uq_project_member_email"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(320), index=True)   # lower-case; matched against the sign-in email
+    user_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    role: Mapped[str] = mapped_column(String(40), default="other")  # director | producer | writer | ... (services.access.ROLES)
+    can_edit: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(20), default="invited")  # invited | active
+    invited_by: Mapped[str] = mapped_column(String(320), default="")
+
+
+class ScriptBreakdown(TimestampMixin, Base):
+    """One AI breakdown of the screenplay. Every run is a new version, so script changes can be compared."""
+    __tablename__ = "script_breakdowns"
+    __table_args__ = (UniqueConstraint("project_id", "version", name="uq_breakdown_version"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(20), default="screenplay")  # screenplay | document
+    document_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    source_name: Mapped[str] = mapped_column(String(255), default="")
+    source_hash: Mapped[str] = mapped_column(String(64), default="")
+    data: Mapped[dict] = mapped_column(JSONType, default=dict)     # scenes + lists built from them
+    impact: Mapped[dict] = mapped_column(JSONType, default=dict)   # what changed since the previous version
+    created_by: Mapped[str] = mapped_column(String(320), default="")

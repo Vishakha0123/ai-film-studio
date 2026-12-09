@@ -484,3 +484,53 @@ export async function downloadFilmScript(projectId: string, format: 'pdf' | 'txt
 export async function fixDialogueLanguages(projectId: string): Promise<Job> {
   return request<Job>(`/projects/${encodeURIComponent(projectId)}/dialogue/languages`, { method: 'POST' })
 }
+
+/* ---------- Production: script breakdown, revisions and team ---------- */
+
+import type { BreakdownState, Invitation, Team, TeamMember } from '../types'
+
+const pid = (id: string) => encodeURIComponent(id)
+
+export async function getBreakdown(projectId: string, version?: number): Promise<BreakdownState> {
+  if (DEMO_MODE) return { breakdown: null, versions: [], screenplayAvailable: false, job: null }
+  return request<BreakdownState>(`/projects/${pid(projectId)}/breakdown${version ? `?version=${version}` : ''}`)
+}
+
+/** Breaks down the film's screenplay, or an attached screenplay file (documentId). Poll the job. */
+export async function startBreakdown(projectId: string, documentId?: string): Promise<Job> {
+  if (DEMO_MODE) throw new ApiError('Sign in to break down a screenplay.', 400)
+  return request<Job>(`/projects/${pid(projectId)}/breakdown`, {
+    method: 'POST', body: JSON.stringify(documentId ? { source: 'document', documentId } : { source: 'screenplay' }),
+  })
+}
+
+export async function getTeam(projectId: string): Promise<Team> {
+  if (DEMO_MODE) throw new ApiError('Sign in to work with a team.', 400)
+  return request<Team>(`/projects/${pid(projectId)}/team`)
+}
+
+export async function inviteMember(projectId: string, email: string, role: string, canEdit: boolean): Promise<TeamMember> {
+  return request<TeamMember>(`/projects/${pid(projectId)}/team`, { method: 'POST', body: JSON.stringify({ email, role, canEdit }) })
+}
+
+export async function updateMember(projectId: string, memberId: string, change: { role?: string; canEdit?: boolean }): Promise<TeamMember> {
+  return request<TeamMember>(`/projects/${pid(projectId)}/team/${encodeURIComponent(memberId)}`, { method: 'PATCH', body: JSON.stringify(change) })
+}
+
+/** Remove someone from the team — or leave the film yourself (your own member id). */
+export async function removeMember(projectId: string, memberId: string): Promise<void> {
+  await request<void>(`/projects/${pid(projectId)}/team/${encodeURIComponent(memberId)}`, { method: 'DELETE' })
+}
+
+export async function listInvitations(): Promise<Invitation[]> {
+  if (DEMO_MODE) return []
+  return request<Invitation[]>('/invitations')
+}
+
+export async function acceptInvitation(id: string): Promise<Invitation> {
+  return request<Invitation>(`/invitations/${encodeURIComponent(id)}/accept`, { method: 'POST' })
+}
+
+export async function declineInvitation(id: string): Promise<void> {
+  await request<void>(`/invitations/${encodeURIComponent(id)}/decline`, { method: 'POST' })
+}

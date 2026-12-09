@@ -25,6 +25,10 @@ MOCK_SONG_STYLES = ["Love Ballad", "Folk Chorus", "Farewell Lament", "Dance Numb
 
 
 class MockStory(StoryProvider):
+    async def break_down_script(self, text, *, first_scene, numbered):
+        from app.services.breakdown import heuristic_breakdown
+        return ProviderResult(heuristic_breakdown(text, first_scene, numbered), provider="mock")
+
     async def write_treatment(self, bible, *, minutes, language):
         return await _mock_treatment(bible, minutes)
 

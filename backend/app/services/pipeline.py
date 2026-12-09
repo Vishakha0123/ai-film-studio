@@ -839,6 +839,9 @@ TASKS = {"plan": task_plan, "family_lines": task_family_lines, "edit": task_edit
 
 def _task(name: str):
     """The function behind a job; the long-film tasks live in their own modules (loaded on first use)."""
+    if name == "breakdown" and name not in TASKS:
+        from app.services.breakdown import task_breakdown
+        TASKS["breakdown"] = task_breakdown
     if name.startswith("film_") and name not in TASKS:
         from app.services.film_planner import task_film_plan
         from app.services.film_renderer import task_film_render

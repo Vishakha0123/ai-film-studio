@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.film_routes import router as film_router
+from app.api.production_routes import router as production_router
 from app.api.routes import router
 from app.config import get_settings
 
@@ -74,6 +75,7 @@ app.add_middleware(
 
 app.include_router(router, prefix="/api/v1")
 app.include_router(film_router, prefix="/api/v1")
+app.include_router(production_router, prefix="/api/v1")
 
 if settings.STORAGE_BACKEND == "local":
     media = Path(settings.LOCAL_MEDIA_DIR)

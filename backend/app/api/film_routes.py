@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, get_current_user
+from app.services.access import Need, project_access
 from app.config import get_settings
 from app.db import get_db
 from app.models import AIJob, Asset, FilmProduction, FilmScene, FilmShot, Project
@@ -44,15 +45,13 @@ class FilmGenerate(Schema):
 
 # ---------- helpers ----------
 
-def _project(db: Session, project_id: str, user: CurrentUser) -> Project:
-    project = db.get(Project, project_id)
-    if project is None or project.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Project not found")
-    return project
+def _project(db: Session, project_id: str, user: CurrentUser, need: Need = "edit") -> Project:
+    """The film, if the caller owns it or is on its team (reading needs "view", changes "edit")."""
+    return project_access(db, project_id, user, need).project
 
 
-def _production(db: Session, project_id: str, user: CurrentUser) -> tuple[Project, FilmProduction]:
-    project = _project(db, project_id, user)
+def _production(db: Session, project_id: str, user: CurrentUser, need: Need = "edit") -> tuple[Project, FilmProduction]:
+    project = _project(db, project_id, user, need)
     prod = production_of(db, project.id, with_shots=True)
     if prod is None:
         raise HTTPException(404, detail="This film has no full-length version yet")
@@ -162,7 +161,7 @@ def create_film(project_id: str, body: FilmCreate, background: BackgroundTasks, 
 
 @router.get("/projects/{project_id}/film")
 def get_film(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    project = _project(db, project_id, user)
+    project = _project(db, project_id, user, "view")
     prod = production_of(db, project.id, with_shots=True)
     return _film_out(db, project, prod) if prod else None
 
@@ -184,7 +183,7 @@ def update_film(project_id: str, body: FilmUpdate, db: Session = Depends(get_db)
 def full_film(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     """The whole full-length film as text — every scene with its script, shots and dialogue — for the Director's
     sections (Screenplay, Dialogue, Scenes, Storyboard). None when no full-length film was started."""
-    project = _project(db, project_id, user)
+    project = _project(db, project_id, user, "view")
     prod = production_of(db, project.id, with_shots=True)
     if prod is None:
         return None
@@ -204,7 +203,7 @@ def full_film(project_id: str, db: Session = Depends(get_db), user: CurrentUser 
 @router.get("/projects/{project_id}/film/scenes/{number}")
 def get_scene(project_id: str, number: int, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     """One scene in full: script, continuity and every shot with its clip."""
-    _, prod = _production(db, project_id, user)
+    _, prod = _production(db, project_id, user, "view")
     sc = _scene(db, prod, number)
     assets = _urls(db, [sh.video_asset_id for sh in sc.shots] + [sh.audio_asset_id for sh in sc.shots] + [sc.preview_asset_id])
     return {
@@ -263,7 +262,7 @@ def write_scripts(project_id: str, background: BackgroundTasks, db: Session = De
 def download_script(project_id: str, format: Literal["txt", "pdf"] = "txt", db: Session = Depends(get_db),
                     user: CurrentUser = Depends(get_current_user)):
     """The whole film's screenplay as a text file or a PDF (?format=pdf)."""
-    project, prod = _production(db, project_id, user)
+    project, prod = _production(db, project_id, user, "view")
     from app.services.short_script import download_headers
     headers = download_headers(project.title or "film", format)
     if format == "pdf":
@@ -422,7 +421,7 @@ def render_film(project_id: str, background: BackgroundTasks, db: Session = Depe
 
 @router.get("/projects/{project_id}/film/download")
 def download_film(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    _, prod = _production(db, project_id, user)
+    _, prod = _production(db, project_id, user, "view")
     final = db.get(Asset, prod.final_asset_id) if prod.final_asset_id else None
     if final is None or final.status != "ready":
         raise HTTPException(404, detail="The film hasn't been rendered yet")

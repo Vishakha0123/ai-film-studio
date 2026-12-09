@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { classifyLine } from '../panels/Screenplay'
 import { formatTime } from '../panels/Music'
-import { isStageComplete, WORKFLOW } from '../components/Sidebar'
+import { isStageComplete, PRODUCTION, WORKFLOW } from '../components/Sidebar'
 import { PANEL_ORDER, PANEL_TITLES } from '../screens/Director'
 import { PANELS, FILM_PROJECT } from '../types'
 
@@ -44,7 +44,7 @@ describe('workflow', () => {
 
   it('every panel has a sidebar entry and a title', () => {
     for (const p of PANELS) {
-      expect(WORKFLOW.some(w => w.id === p)).toBe(true)
+      expect([...WORKFLOW, ...PRODUCTION].some(w => w.id === p)).toBe(true)
       expect(PANEL_TITLES[p]).toBeTruthy()
     }
     expect(PANEL_ORDER).toHaveLength(8)

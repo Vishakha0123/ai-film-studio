@@ -41,6 +41,10 @@ class StoryProvider(ABC):
         Returns the FilmProject fields of that part (services.one_part.PART_FIELDS)."""
         raise NotImplementedError
 
+    async def break_down_script(self, text: str, *, first_scene: int, numbered: bool) -> ProviderResult:
+        """Production breakdown of some screenplay pages: {"scenes": [...], "cast": [...]} (services.breakdown)."""
+        raise ProviderError(f"{self.__class__.__name__} can't break down scripts")
+
     # Long film (10 minutes – 2 hours): planned in steps because no model writes a feature film in one reply
     async def write_treatment(self, bible: dict, *, minutes: int, language: str) -> ProviderResult:
         """Return {"story", "acts", "subplots", "characters"}: the premise grown into a feature-length story and cast."""
