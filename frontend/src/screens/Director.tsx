@@ -15,6 +15,8 @@ import Audio from '../panels/Audio'
 import Music from '../panels/Music'
 import Breakdown from '../panels/Breakdown'
 import Team from '../panels/Team'
+import Budget from '../panels/Budget'
+import Dashboard from '../panels/Dashboard'
 import { useFilm, useStudio } from '../studio'
 import { DEMO_MODE, approveStep, assertCompleted, getProject, planProject, waitForJob } from '../api'
 import { PART_NAME, PART_PANEL, type OnlyPart } from '../lib/onlyPart'
@@ -35,6 +37,8 @@ export const PANEL_TITLES: Record<Panel, string> = {
   music: 'Music',
   breakdown: 'Script Breakdown',
   team: 'Team',
+  budget: 'Production Budget',
+  dashboard: 'Production Dashboard',
 }
 
 /** The sections a one-part film shows (the creator asked only for its story, screenplay or songs). */
@@ -211,6 +215,8 @@ export default function Director({ navigate, panel, setPanel, progress, setProgr
               {!needsFilm && !hiddenByOnly && panel === 'audio' && <Audio />}
               {panel === 'breakdown' && <Breakdown />}
               {panel === 'team' && <Team />}
+              {panel === 'budget' && <Budget />}
+              {panel === 'dashboard' && <Dashboard />}
               <div className={panel === 'music' ? 'h-full' : 'hidden'}><Music active={panel === 'music'} /></div>
             </div>
 

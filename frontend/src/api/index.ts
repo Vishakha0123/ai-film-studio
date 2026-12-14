@@ -487,7 +487,7 @@ export async function fixDialogueLanguages(projectId: string): Promise<Job> {
 
 /* ---------- Production: script breakdown, revisions and team ---------- */
 
-import type { BreakdownState, Invitation, Team, TeamMember } from '../types'
+import type { BreakdownState, DashboardData, Invitation, ProductionBudget, ProductionExpense, ProductionTask, ShootDay, Team, TeamMember } from '../types'
 
 const pid = (id: string) => encodeURIComponent(id)
 
@@ -533,4 +533,101 @@ export async function acceptInvitation(id: string): Promise<Invitation> {
 
 export async function declineInvitation(id: string): Promise<void> {
   await request<void>(`/invitations/${encodeURIComponent(id)}/decline`, { method: 'POST' })
+}
+
+/* ---------- Production Budget ---------- */
+
+export async function getBudget(projectId: string): Promise<ProductionBudget> {
+  return request<ProductionBudget>(`/projects/${pid(projectId)}/budget`)
+}
+
+export async function createBudget(projectId: string, data: { name?: string; currency?: string; totalBudget?: number; notes?: string } = {}): Promise<ProductionBudget> {
+  return request<ProductionBudget>(`/projects/${pid(projectId)}/budget`, { method: 'POST', body: JSON.stringify(data) })
+}
+
+export async function updateBudget(projectId: string, data: { name?: string; currency?: string; totalBudget?: number; status?: string; notes?: string }): Promise<ProductionBudget> {
+  return request<ProductionBudget>(`/projects/${pid(projectId)}/budget`, { method: 'PATCH', body: JSON.stringify(data) })
+}
+
+export async function addBudgetCategory(projectId: string, data: { name: string; allocated?: number }): Promise<unknown> {
+  return request(`/projects/${pid(projectId)}/budget/categories`, { method: 'POST', body: JSON.stringify(data) })
+}
+
+export async function removeBudgetCategory(projectId: string, categoryId: string): Promise<void> {
+  await request<void>(`/projects/${pid(projectId)}/budget/categories/${encodeURIComponent(categoryId)}`, { method: 'DELETE' })
+}
+
+export async function addBudgetItem(projectId: string, categoryId: string, data: { name: string; quantity?: number; unit?: string; rate?: number; description?: string; notes?: string }): Promise<unknown> {
+  return request(`/projects/${pid(projectId)}/budget/categories/${encodeURIComponent(categoryId)}/items`, { method: 'POST', body: JSON.stringify(data) })
+}
+
+export async function updateBudgetItem(projectId: string, itemId: string, data: { name: string; quantity?: number; unit?: string; rate?: number; description?: string; notes?: string }): Promise<unknown> {
+  return request(`/projects/${pid(projectId)}/budget/items/${encodeURIComponent(itemId)}`, { method: 'PATCH', body: JSON.stringify(data) })
+}
+
+export async function removeBudgetItem(projectId: string, itemId: string): Promise<void> {
+  await request<void>(`/projects/${pid(projectId)}/budget/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' })
+}
+
+/* ---------- Production Expenses ---------- */
+
+export async function listExpenses(projectId: string): Promise<ProductionExpense[]> {
+  return request<ProductionExpense[]>(`/projects/${pid(projectId)}/expenses`)
+}
+
+export async function addExpense(projectId: string, data: { itemId?: string; description: string; amount: number; date?: string; receiptUrl?: string; notes?: string }): Promise<ProductionExpense> {
+  return request<ProductionExpense>(`/projects/${pid(projectId)}/expenses`, { method: 'POST', body: JSON.stringify(data) })
+}
+
+export async function updateExpense(projectId: string, expenseId: string, data: { description?: string; amount?: number; date?: string; notes?: string; status?: string }): Promise<ProductionExpense> {
+  return request<ProductionExpense>(`/projects/${pid(projectId)}/expenses/${encodeURIComponent(expenseId)}`, { method: 'PATCH', body: JSON.stringify(data) })
+}
+
+export async function removeExpense(projectId: string, expenseId: string): Promise<void> {
+  await request<void>(`/projects/${pid(projectId)}/expenses/${encodeURIComponent(expenseId)}`, { method: 'DELETE' })
+}
+
+/* ---------- Shoot Days ---------- */
+
+export async function listShootDays(projectId: string): Promise<ShootDay[]> {
+  return request<ShootDay[]>(`/projects/${pid(projectId)}/shoot-days`)
+}
+
+export async function addShootDay(projectId: string, data: { date: string; title?: string; location?: string; callTime?: string; wrapTime?: string; scenes?: number[]; notes?: string; weather?: string }): Promise<ShootDay> {
+  return request<ShootDay>(`/projects/${pid(projectId)}/shoot-days`, { method: 'POST', body: JSON.stringify(data) })
+}
+
+export async function updateShootDay(projectId: string, dayId: string, data: Record<string, unknown>): Promise<ShootDay> {
+  return request<ShootDay>(`/projects/${pid(projectId)}/shoot-days/${encodeURIComponent(dayId)}`, { method: 'PATCH', body: JSON.stringify(data) })
+}
+
+export async function removeShootDay(projectId: string, dayId: string): Promise<void> {
+  await request<void>(`/projects/${pid(projectId)}/shoot-days/${encodeURIComponent(dayId)}`, { method: 'DELETE' })
+}
+
+/* ---------- Production Tasks ---------- */
+
+export async function listTasks(projectId: string, filters?: { phase?: string; status?: string }): Promise<ProductionTask[]> {
+  const q = new URLSearchParams()
+  if (filters?.phase) q.set('phase', filters.phase)
+  if (filters?.status) q.set('status', filters.status)
+  return request<ProductionTask[]>(`/projects/${pid(projectId)}/tasks${q.toString() ? `?${q}` : ''}`)
+}
+
+export async function addTask(projectId: string, data: { title: string; description?: string; assignee?: string; department?: string; priority?: string; status?: string; dueDate?: string; phase?: string }): Promise<ProductionTask> {
+  return request<ProductionTask>(`/projects/${pid(projectId)}/tasks`, { method: 'POST', body: JSON.stringify(data) })
+}
+
+export async function updateTask(projectId: string, taskId: string, data: Record<string, unknown>): Promise<ProductionTask> {
+  return request<ProductionTask>(`/projects/${pid(projectId)}/tasks/${encodeURIComponent(taskId)}`, { method: 'PATCH', body: JSON.stringify(data) })
+}
+
+export async function removeTask(projectId: string, taskId: string): Promise<void> {
+  await request<void>(`/projects/${pid(projectId)}/tasks/${encodeURIComponent(taskId)}`, { method: 'DELETE' })
+}
+
+/* ---------- Dashboard ---------- */
+
+export async function getDashboard(projectId: string): Promise<DashboardData> {
+  return request<DashboardData>(`/projects/${pid(projectId)}/dashboard`)
 }

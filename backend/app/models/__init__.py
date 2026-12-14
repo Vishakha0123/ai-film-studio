@@ -221,3 +221,104 @@ class ScriptBreakdown(TimestampMixin, Base):
     data: Mapped[dict] = mapped_column(JSONType, default=dict)     # scenes + lists built from them
     impact: Mapped[dict] = mapped_column(JSONType, default=dict)   # what changed since the previous version
     created_by: Mapped[str] = mapped_column(String(320), default="")
+
+
+# ---------------------------------------------------------------- Production: budget and dashboard
+
+class ProductionBudget(TimestampMixin, Base):
+    """Overall budget for a project. One per project."""
+    __tablename__ = "production_budgets"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(300), default="Production Budget")
+    currency: Mapped[str] = mapped_column(String(10), default="INR")
+    total_budget: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | active | locked | closed
+    notes: Mapped[str] = mapped_column(Text, default="")
+    # AI analysis result from Sarvam (optional screenplay analysis)
+    ai_analysis: Mapped[dict] = mapped_column(JSONType, default=dict)
+
+    categories: Mapped[list["BudgetCategory"]] = relationship(back_populates="budget", cascade="all, delete-orphan",
+                                                               order_by="BudgetCategory.sort_order")
+
+
+class BudgetCategory(TimestampMixin, Base):
+    """A category within the budget: Cast, Crew, Locations, Equipment, Post-Production, etc."""
+    __tablename__ = "budget_categories"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    budget_id: Mapped[str] = mapped_column(ForeignKey("production_budgets.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    allocated: Mapped[float] = mapped_column(Float, default=0.0)  # budgeted amount for this category
+
+    budget: Mapped[ProductionBudget] = relationship(back_populates="categories")
+    items: Mapped[list["BudgetItem"]] = relationship(back_populates="category", cascade="all, delete-orphan",
+                                                      order_by="BudgetItem.sort_order")
+
+
+class BudgetItem(TimestampMixin, Base):
+    """A line item within a budget category: 'Lead Actor Fee', 'Camera Rental', etc."""
+    __tablename__ = "budget_items"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    category_id: Mapped[str] = mapped_column(ForeignKey("budget_categories.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text, default="")
+    quantity: Mapped[float] = mapped_column(Float, default=1.0)
+    unit: Mapped[str] = mapped_column(String(40), default="unit")  # unit | day | hour | week | month
+    rate: Mapped[float] = mapped_column(Float, default=0.0)        # cost per unit
+    estimated: Mapped[float] = mapped_column(Float, default=0.0)   # quantity × rate (denormalized for speed)
+    actual: Mapped[float] = mapped_column(Float, default=0.0)      # sum of approved expenses
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    notes: Mapped[str] = mapped_column(Text, default="")
+
+    category: Mapped[BudgetCategory] = relationship(back_populates="items")
+
+
+class ProductionExpense(TimestampMixin, Base):
+    """An actual expense logged against a budget item."""
+    __tablename__ = "production_expenses"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[str | None] = mapped_column(ForeignKey("budget_items.id", ondelete="SET NULL"), nullable=True, index=True)
+    description: Mapped[str] = mapped_column(String(500))
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    date: Mapped[str] = mapped_column(String(10), default="")       # YYYY-MM-DD
+    receipt_url: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | approved | rejected
+    approved_by: Mapped[str] = mapped_column(String(320), default="")
+    submitted_by: Mapped[str] = mapped_column(String(320), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class ShootDay(TimestampMixin, Base):
+    """A shooting day on the production calendar."""
+    __tablename__ = "shoot_days"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    date: Mapped[str] = mapped_column(String(10))                    # YYYY-MM-DD
+    title: Mapped[str] = mapped_column(String(300), default="")
+    location: Mapped[str] = mapped_column(String(500), default="")
+    call_time: Mapped[str] = mapped_column(String(10), default="")   # HH:MM
+    wrap_time: Mapped[str] = mapped_column(String(10), default="")   # HH:MM
+    scenes: Mapped[list] = mapped_column(JSONType, default=list)     # scene numbers planned for this day
+    status: Mapped[str] = mapped_column(String(20), default="planned")  # planned | in_progress | completed | cancelled
+    notes: Mapped[str] = mapped_column(Text, default="")
+    weather: Mapped[str] = mapped_column(String(100), default="")
+    # Daily report summary
+    report: Mapped[dict] = mapped_column(JSONType, default=dict)     # scenes_completed, delays, notes, etc.
+
+
+class ProductionTask(TimestampMixin, Base):
+    """A task on the production board (pre-production, production, post)."""
+    __tablename__ = "production_tasks"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(500))
+    description: Mapped[str] = mapped_column(Text, default="")
+    assignee: Mapped[str] = mapped_column(String(320), default="")   # email of the person assigned
+    department: Mapped[str] = mapped_column(String(60), default="")  # maps to team roles
+    priority: Mapped[str] = mapped_column(String(20), default="medium")  # low | medium | high | urgent
+    status: Mapped[str] = mapped_column(String(20), default="todo")  # todo | in_progress | review | done
+    due_date: Mapped[str] = mapped_column(String(10), default="")    # YYYY-MM-DD
+    phase: Mapped[str] = mapped_column(String(20), default="production")  # pre_production | production | post_production
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)

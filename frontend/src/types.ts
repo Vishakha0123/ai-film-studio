@@ -1,9 +1,9 @@
 export type Screen = 'landing' | 'login' | 'onboarding' | 'director' | 'generation' | 'teaser' | 'export'
-export type Panel = 'chat' | 'story' | 'characters' | 'screenplay' | 'dialogue' | 'lyrics' | 'scenes' | 'storyboard' | 'audio' | 'music' | 'breakdown' | 'team'
+export type Panel = 'chat' | 'story' | 'characters' | 'screenplay' | 'dialogue' | 'lyrics' | 'scenes' | 'storyboard' | 'audio' | 'music' | 'breakdown' | 'team' | 'budget' | 'dashboard'
 export type NavFn = (s: Screen) => void
 
 export const SCREENS: Screen[] = ['landing', 'login', 'onboarding', 'director', 'generation', 'teaser', 'export']
-export const PANELS: Panel[] = ['chat', 'story', 'characters', 'screenplay', 'dialogue', 'lyrics', 'scenes', 'storyboard', 'audio', 'music', 'breakdown', 'team']
+export const PANELS: Panel[] = ['chat', 'story', 'characters', 'screenplay', 'dialogue', 'lyrics', 'scenes', 'storyboard', 'audio', 'music', 'breakdown', 'team', 'budget', 'dashboard']
 
 export interface ChatMessage {
   id: string
@@ -656,6 +656,106 @@ export interface LongFilmScene {
   error: string
   previewUrl: string | null
   shots: LongFilmShot[]
+}
+
+/* ---------- Production Budget & Dashboard ---------- */
+
+export interface BudgetItem {
+  id: string
+  name: string
+  description: string
+  quantity: number
+  unit: string
+  rate: number
+  estimated: number
+  actual: number
+  sortOrder: number
+  notes: string
+}
+
+export interface BudgetCategory {
+  id: string
+  name: string
+  sortOrder: number
+  allocated: number
+  items: BudgetItem[]
+}
+
+export interface ProductionBudget {
+  id: string
+  projectId: string
+  name: string
+  currency: string
+  totalBudget: number
+  status: 'draft' | 'active' | 'locked' | 'closed'
+  notes: string
+  aiAnalysis: Record<string, unknown>
+  categories: BudgetCategory[]
+  totalEstimated: number
+  totalActual: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ProductionExpense {
+  id: string
+  projectId: string
+  itemId: string | null
+  description: string
+  amount: number
+  date: string
+  receiptUrl: string
+  status: 'pending' | 'approved' | 'rejected'
+  approvedBy: string
+  submittedBy: string
+  notes: string
+  createdAt: string
+}
+
+export interface ShootDay {
+  id: string
+  projectId: string
+  date: string
+  title: string
+  location: string
+  callTime: string
+  wrapTime: string
+  scenes: number[]
+  status: 'planned' | 'in_progress' | 'completed' | 'cancelled'
+  notes: string
+  weather: string
+  report: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ProductionTask {
+  id: string
+  projectId: string
+  title: string
+  description: string
+  assignee: string
+  department: string
+  priority: 'low' | 'medium' | 'high' | 'urgent'
+  status: 'todo' | 'in_progress' | 'review' | 'done'
+  dueDate: string
+  phase: 'pre_production' | 'production' | 'post_production'
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DashboardData {
+  shootDays: ShootDay[]
+  tasks: ProductionTask[]
+  budgetSummary: {
+    totalBudget: number
+    totalEstimated: number
+    totalActual: number
+    remaining: number
+    currency: string
+    status: string
+  }
 }
 
 /** The whole full-length film as text, for the Director's sections */
