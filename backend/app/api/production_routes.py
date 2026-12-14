@@ -160,23 +160,23 @@ class SongAnalysisRequest(Schema):
 
 
 @router.post("/projects/{project_id}/analyze-songs")
-def analyze_songs(project_id: str, body: SongAnalysisRequest | None = None,
-                  db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+async def analyze_songs(project_id: str, body: SongAnalysisRequest | None = None,
+                        db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     """Analyze the screenplay and recommend songs (count, titles, purposes, moods)."""
     project = project_access(db, project_id, user, "edit").project
-    film = project.film or {}
-    screenplay = (film.get("screenplay") or {}).get("content", "")
+    mem = project.memory or {}
+    screenplay = (mem.get("screenplay") or {}).get("content", "")
     if len(screenplay.split()) < 20:
         raise HTTPException(409, detail="Write a screenplay first — the AI needs it to recommend songs.")
 
     provider = story_provider()
     try:
-        result = provider.analyze_songs(
+        result = await provider.analyze_songs(
             screenplay,
-            title=film.get("title") or project.title,
-            genre=film.get("genre", "drama"),
-            tone=film.get("tone", ""),
-            language=(body.language if body else None) or film.get("language", "Hindi"),
+            title=mem.get("title") or project.title,
+            genre=mem.get("genre") or project.genre or "drama",
+            tone=mem.get("tone", ""),
+            language=(body.language if body else None) or mem.get("language") or project.language or "Hindi",
         )
     except ProviderError as e:
         raise HTTPException(502, detail=str(e)) from e
@@ -193,8 +193,8 @@ class LocationSuggestRequest(Schema):
 
 
 @router.post("/projects/{project_id}/suggest-locations")
-def suggest_locations(project_id: str, body: LocationSuggestRequest,
-                      db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+async def suggest_locations(project_id: str, body: LocationSuggestRequest,
+                            db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     """Suggest filming locations based on breakdown locations and user's region."""
     project = project_access(db, project_id, user, "edit").project
 
@@ -210,16 +210,16 @@ def suggest_locations(project_id: str, body: LocationSuggestRequest,
     if not locations:
         raise HTTPException(409, detail="The breakdown has no locations to analyze.")
 
-    film = project.film or {}
+    mem = project.memory or {}
     provider = story_provider()
     try:
-        result = provider.suggest_locations(
+        result = await provider.suggest_locations(
             locations,
             country=body.country,
             state=body.state,
             city=body.city,
-            genre=film.get("genre", "drama"),
-            tone=film.get("tone", ""),
+            genre=mem.get("genre") or project.genre or "drama",
+            tone=mem.get("tone", ""),
         )
     except ProviderError as e:
         raise HTTPException(502, detail=str(e)) from e
@@ -235,11 +235,11 @@ class ProductionPlanRequest(Schema):
 
 
 @router.post("/projects/{project_id}/generate-production-plan")
-def generate_production_plan(project_id: str, body: ProductionPlanRequest | None = None,
-                             db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+async def generate_production_plan(project_id: str, body: ProductionPlanRequest | None = None,
+                                   db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     """Generate AI production plan from screenplay, breakdown, and budget data."""
     project = project_access(db, project_id, user, "edit").project
-    film = project.film or {}
+    mem = project.memory or {}
 
     # Get breakdown data
     row = db.scalars(
@@ -264,9 +264,9 @@ def generate_production_plan(project_id: str, body: ProductionPlanRequest | None
 
     provider = story_provider()
     try:
-        result = provider.generate_production_plan(
-            title=film.get("title") or project.title,
-            genre=film.get("genre", "drama"),
+        result = await provider.generate_production_plan(
+            title=mem.get("title") or project.title,
+            genre=mem.get("genre") or project.genre or "drama",
             total_scenes=totals.get("scenes", 0),
             shooting_days=totals.get("shootDays", 20),
             cast_count=totals.get("cast", 0),

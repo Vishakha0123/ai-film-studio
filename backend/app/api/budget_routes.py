@@ -577,15 +577,15 @@ class AIBudgetRequest(Schema):
 
 
 @router.post("/projects/{project_id}/budget/generate-ai")
-def generate_ai_budget(project_id: str, body: AIBudgetRequest,
-                       db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+async def generate_ai_budget(project_id: str, body: AIBudgetRequest,
+                             db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     """Generate Low/Standard/High budget scenarios using AI analysis."""
     project_access(db, project_id, user, "edit")
     project = db.get(Project, project_id)
     if project is None:
         raise HTTPException(404, detail="Project not found")
 
-    film = project.film or {}
+    mem = project.memory or {}
 
     # Get breakdown data for context
     row = db.scalars(
@@ -601,10 +601,10 @@ def generate_ai_budget(project_id: str, body: AIBudgetRequest,
 
     provider = story_provider()
     try:
-        result = provider.generate_budget(
-            title=film.get("title") or project.title,
-            genre=film.get("genre", "drama"),
-            language=film.get("language", "Hindi"),
+        result = await provider.generate_budget(
+            title=mem.get("title") or project.title,
+            genre=mem.get("genre") or project.genre or "drama",
+            language=mem.get("language") or project.language or "Hindi",
             total_scenes=totals.get("scenes", 0),
             total_pages=totals.get("pages", 0),
             shooting_days=totals.get("shootDays", 20),
