@@ -278,7 +278,68 @@ async def generate_production_plan(project_id: str, body: ProductionPlanRequest 
     except ProviderError as e:
         raise HTTPException(502, detail=str(e)) from e
 
-    return result.data
+    return _normalize_plan(result.data)
+
+
+# ---------------------------------------------------------------- AI production plan — normalization
+
+def _normalize_plan(data: dict) -> dict:
+    """Normalize AI production plan response to match frontend AIProductionPlanResult types."""
+    from datetime import date, timedelta
+
+    today = date.today()
+
+    # overview: string → {totalDuration, startDate, endDate, summary}
+    ov = data.get("overview")
+    if isinstance(ov, str):
+        data["overview"] = {"totalDuration": "26 weeks", "startDate": today.isoformat(),
+                            "endDate": (today + timedelta(weeks=26)).isoformat(), "summary": ov}
+    elif isinstance(ov, dict):
+        ov.setdefault("totalDuration", "26 weeks")
+        ov.setdefault("startDate", today.isoformat())
+        ov.setdefault("endDate", (today + timedelta(weeks=26)).isoformat())
+        ov.setdefault("summary", "")
+
+    # milestones: title → name, weekOffset → targetDate
+    for m in data.get("milestones") or []:
+        if "name" not in m and "title" in m:
+            m["name"] = m.pop("title")
+        if "targetDate" not in m:
+            week_off = m.pop("weekOffset", 0)
+            m["targetDate"] = (today + timedelta(weeks=week_off)).isoformat()
+        m.setdefault("dependencies", [])
+        m.setdefault("status", "pending")
+
+    # tasks: add assignee, dueDate
+    for t in data.get("tasks") or []:
+        t.setdefault("assignee", t.get("department", "TBD"))
+        if "dueDate" not in t:
+            days = t.pop("estimatedDays", 7)
+            t["dueDate"] = (today + timedelta(days=days)).isoformat()
+
+    # shootSchedule: dayNumber → day, add date
+    schedule = data.get("shootSchedule") or []
+    for i, entry in enumerate(schedule):
+        if "day" not in entry and "dayNumber" in entry:
+            entry["day"] = entry.pop("dayNumber")
+        elif "day" not in entry:
+            entry["day"] = i + 1
+        if "date" not in entry:
+            entry["date"] = (today + timedelta(days=i)).isoformat()
+
+    # approvals: item → title, department → requiredFrom
+    for a in data.get("approvals") or []:
+        if "title" not in a and "item" in a:
+            a["title"] = a.pop("item")
+        if "requiredFrom" not in a and "department" in a:
+            a["requiredFrom"] = a.pop("department")
+        a.setdefault("description", "")
+        if "deadline" not in a:
+            req_by = a.pop("requiredBy", "")
+            a["deadline"] = (today + timedelta(weeks=2)).isoformat() if not req_by else ""
+        a.setdefault("status", "pending")
+
+    return data
 
 
 # ---------------------------------------------------------------- team

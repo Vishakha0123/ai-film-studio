@@ -24,51 +24,67 @@ Generate a production plan with:
 
 Return JSON:
 ```json
-{
-  "overview": "Brief production overview paragraph",
+{{
+  "overview": {{
+    "totalDuration": "26 weeks",
+    "startDate": "2025-02-01",
+    "endDate": "2025-08-01",
+    "summary": "Brief production overview paragraph"
+  }},
   "milestones": [
-    {
-      "title": "Script Lock",
+    {{
+      "name": "Script Lock",
       "phase": "pre_production",
-      "weekOffset": -6,
-      "description": "Final screenplay approved"
-    }
+      "targetDate": "2025-02-15",
+      "dependencies": [],
+      "status": "pending"
+    }}
   ],
   "tasks": [
-    {
+    {{
       "title": "Location scouting",
       "description": "Scout and secure all filming locations",
       "department": "Production",
       "phase": "pre_production",
       "priority": "high",
-      "estimatedDays": 5
-    }
+      "assignee": "Location Manager",
+      "dueDate": "2025-02-20"
+    }}
   ],
   "shootSchedule": [
-    {
-      "dayNumber": 1,
-      "title": "Day 1 - Estate Exterior",
+    {{
+      "day": 1,
+      "date": "2025-04-01",
       "location": "EXT. MOUNTAIN ESTATE",
       "scenes": [1, 4],
       "callTime": "06:00",
       "estimatedWrap": "18:00",
       "notes": "Golden hour shots needed at dawn"
-    }
+    }}
   ],
   "risks": [
-    {
+    {{
       "risk": "Weather delays for exterior shoots",
       "severity": "medium",
       "mitigation": "Build 2 weather cover days into schedule",
       "phase": "production"
-    }
+    }}
   ],
   "approvals": [
-    {
-      "item": "Final shooting schedule",
-      "department": "Production",
-      "requiredBy": "pre_production"
-    }
+    {{
+      "title": "Final shooting schedule",
+      "description": "Approve the complete day-by-day shooting schedule",
+      "requiredFrom": "Production",
+      "deadline": "2025-03-15",
+      "status": "pending"
+    }}
   ]
-}
+}}
 ```
+
+Important field names (must match exactly):
+- overview: object with totalDuration, startDate, endDate, summary (NOT a plain string)
+- milestones: use "name" (not "title"), "targetDate" (not "weekOffset"), include "dependencies" array and "status"
+- tasks: include "assignee" and "dueDate" (not "estimatedDays")
+- shootSchedule: use "day" (not "dayNumber"), include "date"
+- approvals: use "title" (not "item"), "requiredFrom" (not "department"), include "description", "deadline", "status"

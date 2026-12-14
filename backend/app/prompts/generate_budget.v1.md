@@ -42,47 +42,46 @@ For each category, list budget items with estimated costs. If a price is region-
 
 Return JSON:
 ```json
-{
+{{
   "scenarios": [
-    {
-      "name": "Low Budget",
+    {{
       "level": "low",
-      "totalEstimated": 500000,
-      "description": "Indie production with minimal crew",
+      "label": "Low Budget",
+      "totalBudget": 500000,
+      "currency": "{currency}",
+      "assumptions": "Indie production with minimal crew in {production_base}",
       "categories": [
-        {
+        {{
           "name": "Cast & Talent",
-          "allocated": 100000,
+          "subtotal": 100000,
           "items": [
-            {
+            {{
               "name": "Lead Actor 1",
-              "description": "Principal role - 15 shooting days",
               "quantity": 15,
               "unit": "days",
               "rate": 5000,
-              "estimated": 75000,
+              "total": 75000,
               "rateRequired": false,
               "notes": ""
-            },
-            {
+            }},
+            {{
               "name": "Supporting Cast",
-              "description": "3 supporting roles",
               "quantity": 3,
               "unit": "flat",
               "rate": 0,
-              "estimated": 0,
+              "total": 0,
               "rateRequired": true,
               "notes": "Rate depends on talent availability in {production_base}"
-            }
+            }}
           ]
-        }
+        }}
       ]
-    }
+    }}
   ],
   "recommendations": [
     "Brief budget recommendation or note"
   ]
-}
+}}
 ```
 
 Important:
@@ -90,3 +89,4 @@ Important:
 - Use {currency} for all amounts
 - Mark items where you cannot estimate the rate as rateRequired
 - Each scenario should be meaningfully different, not just scaled
+- Use "totalBudget" (not "totalEstimated"), "subtotal" (not "allocated"), "total" (not "estimated"), and "label" (not "name") for the scenario display name

@@ -130,15 +130,19 @@ class MockStory(StoryProvider):
                               production_base: str, currency: str) -> ProviderResult:
         base = shooting_days * 50000
         scenarios = []
-        for level, name, mult in [("low", "Low Budget", 0.5), ("standard", "Standard", 1.0), ("high", "High Budget", 2.0)]:
-            total = int(base * mult)
+        for level, label, mult in [("low", "Low Budget", 0.5), ("standard", "Standard", 1.0), ("high", "High Budget", 2.0)]:
+            total_budget = int(base * mult)
+            desc = "Indie" if level == "low" else "Professional" if level == "standard" else "Premium"
             scenarios.append({
-                "name": name, "level": level, "totalEstimated": total,
-                "description": f"{'Indie' if level == 'low' else 'Professional' if level == 'standard' else 'Premium'} production",
+                "level": level,
+                "label": label,
+                "totalBudget": total_budget,
+                "currency": currency,
+                "assumptions": f"{desc} production with {shooting_days} shoot days in {production_base}",
                 "categories": [
-                    {"name": cat, "allocated": int(total * pct), "items": [
-                        {"name": f"{cat} - General", "description": f"General {cat.lower()} costs",
-                         "quantity": 1, "unit": "flat", "rate": int(total * pct), "estimated": int(total * pct),
+                    {"name": cat, "subtotal": int(total_budget * pct), "items": [
+                        {"name": f"{cat} - General",
+                         "quantity": 1, "unit": "flat", "rate": int(total_budget * pct), "total": int(total_budget * pct),
                          "rateRequired": False, "notes": ""}
                     ]} for cat, pct in [
                         ("Story & Rights", 0.03), ("Producers & Direction", 0.08), ("Cast & Talent", 0.15),
@@ -156,28 +160,41 @@ class MockStory(StoryProvider):
     async def generate_production_plan(self, *, title: str, genre: str, total_scenes: int,
                                        shooting_days: int, cast_count: int, location_count: int,
                                        locations: str, cast: str, budget_status: str) -> ProviderResult:
+        from datetime import date, timedelta
+        today = date.today()
+        prod_weeks = max(1, shooting_days // 5)
+
+        def _date(week_offset: int) -> str:
+            return (today + timedelta(weeks=week_offset)).isoformat()
+
         return ProviderResult({
-            "overview": f"Production plan for '{title}' — a {genre} film with {total_scenes} scenes across {location_count} locations.",
+            "overview": {
+                "totalDuration": f"{prod_weeks + 16} weeks",
+                "startDate": _date(-6),
+                "endDate": _date(prod_weeks + 10),
+                "summary": f"Production plan for '{title}' — a {genre} film with {total_scenes} scenes across {location_count} locations.",
+            },
             "milestones": [
-                {"title": "Script Lock", "phase": "pre_production", "weekOffset": -6, "description": "Final screenplay approved"},
-                {"title": "Cast Finalized", "phase": "pre_production", "weekOffset": -4, "description": "All principal cast confirmed"},
-                {"title": "Locations Secured", "phase": "pre_production", "weekOffset": -3, "description": "All permits and locations confirmed"},
-                {"title": "Principal Photography Begins", "phase": "production", "weekOffset": 0, "description": "First day of shooting"},
-                {"title": "Principal Photography Wraps", "phase": "production", "weekOffset": max(1, shooting_days // 5), "description": "Last day of shooting"},
-                {"title": "Rough Cut", "phase": "post_production", "weekOffset": max(1, shooting_days // 5) + 4, "description": "First assembly edit complete"},
-                {"title": "Final Delivery", "phase": "post_production", "weekOffset": max(1, shooting_days // 5) + 10, "description": "Final master delivered"},
+                {"name": "Script Lock", "phase": "pre_production", "targetDate": _date(-6), "dependencies": [], "status": "pending"},
+                {"name": "Cast Finalized", "phase": "pre_production", "targetDate": _date(-4), "dependencies": ["Script Lock"], "status": "pending"},
+                {"name": "Locations Secured", "phase": "pre_production", "targetDate": _date(-3), "dependencies": ["Script Lock"], "status": "pending"},
+                {"name": "Principal Photography Begins", "phase": "production", "targetDate": _date(0), "dependencies": ["Cast Finalized", "Locations Secured"], "status": "pending"},
+                {"name": "Principal Photography Wraps", "phase": "production", "targetDate": _date(prod_weeks), "dependencies": ["Principal Photography Begins"], "status": "pending"},
+                {"name": "Rough Cut", "phase": "post_production", "targetDate": _date(prod_weeks + 4), "dependencies": ["Principal Photography Wraps"], "status": "pending"},
+                {"name": "Final Delivery", "phase": "post_production", "targetDate": _date(prod_weeks + 10), "dependencies": ["Rough Cut"], "status": "pending"},
             ],
             "tasks": [
-                {"title": "Location scouting", "description": "Scout and secure all filming locations", "department": "Production", "phase": "pre_production", "priority": "high", "estimatedDays": 5},
-                {"title": "Casting sessions", "description": "Auditions for supporting roles and extras", "department": "Casting", "phase": "pre_production", "priority": "high", "estimatedDays": 7},
-                {"title": "Crew hiring", "description": "Hire department heads and key crew", "department": "Production", "phase": "pre_production", "priority": "high", "estimatedDays": 10},
-                {"title": "Equipment rental", "description": "Secure camera, lighting, and sound equipment", "department": "Camera", "phase": "pre_production", "priority": "medium", "estimatedDays": 3},
-                {"title": "Wardrobe prep", "description": "Design and procure costumes", "department": "Wardrobe", "phase": "pre_production", "priority": "medium", "estimatedDays": 14},
-                {"title": "Edit assembly", "description": "Rough cut assembly from dailies", "department": "Post-Production", "phase": "post_production", "priority": "high", "estimatedDays": 14},
-                {"title": "Color grading", "description": "Color correction and grading", "department": "Post-Production", "phase": "post_production", "priority": "medium", "estimatedDays": 7},
-                {"title": "Sound design", "description": "Sound effects, foley, and mixing", "department": "Sound", "phase": "post_production", "priority": "medium", "estimatedDays": 10},
+                {"title": "Location scouting", "description": "Scout and secure all filming locations", "department": "Production", "phase": "pre_production", "priority": "high", "assignee": "Location Manager", "dueDate": _date(-5)},
+                {"title": "Casting sessions", "description": "Auditions for supporting roles and extras", "department": "Casting", "phase": "pre_production", "priority": "high", "assignee": "Casting Director", "dueDate": _date(-4)},
+                {"title": "Crew hiring", "description": "Hire department heads and key crew", "department": "Production", "phase": "pre_production", "priority": "high", "assignee": "Line Producer", "dueDate": _date(-3)},
+                {"title": "Equipment rental", "description": "Secure camera, lighting, and sound equipment", "department": "Camera", "phase": "pre_production", "priority": "medium", "assignee": "DOP", "dueDate": _date(-2)},
+                {"title": "Wardrobe prep", "description": "Design and procure costumes", "department": "Wardrobe", "phase": "pre_production", "priority": "medium", "assignee": "Costume Designer", "dueDate": _date(-1)},
+                {"title": "Edit assembly", "description": "Rough cut assembly from dailies", "department": "Post-Production", "phase": "post_production", "priority": "high", "assignee": "Editor", "dueDate": _date(prod_weeks + 3)},
+                {"title": "Color grading", "description": "Color correction and grading", "department": "Post-Production", "phase": "post_production", "priority": "medium", "assignee": "Colorist", "dueDate": _date(prod_weeks + 6)},
+                {"title": "Sound design", "description": "Sound effects, foley, and mixing", "department": "Sound", "phase": "post_production", "priority": "medium", "assignee": "Sound Designer", "dueDate": _date(prod_weeks + 7)},
             ],
-            "shootSchedule": [{"dayNumber": i + 1, "title": f"Day {i + 1}", "location": f"Location {(i % location_count) + 1}",
+            "shootSchedule": [{"day": i + 1, "date": (today + timedelta(days=i)).isoformat(),
+                               "location": f"Location {(i % max(1, location_count)) + 1}",
                                "scenes": [i * 2 + 1, i * 2 + 2], "callTime": "06:00", "estimatedWrap": "18:00",
                                "notes": ""} for i in range(min(shooting_days, 20))],
             "risks": [
@@ -186,9 +203,9 @@ class MockStory(StoryProvider):
                 {"risk": "Budget overrun on locations", "severity": "medium", "mitigation": "Have backup locations identified", "phase": "pre_production"},
             ],
             "approvals": [
-                {"item": "Final shooting schedule", "department": "Production", "requiredBy": "pre_production"},
-                {"item": "Budget sign-off", "department": "Finance", "requiredBy": "pre_production"},
-                {"item": "Location permits", "department": "Locations", "requiredBy": "pre_production"},
+                {"title": "Final shooting schedule", "description": "Approve the complete day-by-day shooting schedule", "requiredFrom": "Production", "deadline": _date(-1), "status": "pending"},
+                {"title": "Budget sign-off", "description": "Final budget approval before production begins", "requiredFrom": "Finance", "deadline": _date(-1), "status": "pending"},
+                {"title": "Location permits", "description": "All filming permits secured and verified", "requiredFrom": "Locations", "deadline": _date(-2), "status": "pending"},
             ]
         }, provider="mock", model="echo")
 

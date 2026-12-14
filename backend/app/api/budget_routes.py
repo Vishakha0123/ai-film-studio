@@ -569,6 +569,37 @@ def remove_task(project_id: str, task_id: str, db: Session = Depends(get_db),
     db.commit()
 
 
+# ================================================================ AI Budget — normalization
+
+def _normalize_budget(data: dict, fallback_currency: str = "INR") -> dict:
+    """Normalize AI budget response to match frontend BudgetScenario / AIBudgetItem types."""
+    scenarios = data.get("scenarios") or []
+    for s in scenarios:
+        # scenario-level: totalEstimated → totalBudget, name → label
+        if "totalBudget" not in s and "totalEstimated" in s:
+            s["totalBudget"] = s.pop("totalEstimated")
+        if "label" not in s:
+            s["label"] = s.pop("name", s.get("level", "").title())
+        if "currency" not in s:
+            s["currency"] = fallback_currency
+        if "assumptions" not in s:
+            s["assumptions"] = s.pop("description", "")
+        # category-level: allocated → subtotal
+        for cat in s.get("categories") or []:
+            if "subtotal" not in cat and "allocated" in cat:
+                cat["subtotal"] = cat.pop("allocated")
+            elif "subtotal" not in cat:
+                cat["subtotal"] = sum(it.get("total", it.get("estimated", 0)) for it in cat.get("items") or [])
+            # item-level: estimated → total
+            for item in cat.get("items") or []:
+                if "total" not in item and "estimated" in item:
+                    item["total"] = item.pop("estimated")
+                elif "total" not in item:
+                    item["total"] = item.get("quantity", 1) * item.get("rate", 0)
+                item.pop("description", None)  # frontend AIBudgetItem has no description
+    return data
+
+
 # ================================================================ AI Budget Generation
 
 class AIBudgetRequest(Schema):
@@ -618,7 +649,7 @@ async def generate_ai_budget(project_id: str, body: AIBudgetRequest,
     except ProviderError as e:
         raise HTTPException(502, detail=str(e)) from e
 
-    return result.data
+    return _normalize_budget(result.data, body.currency)
 
 
 # ================================================================ Dashboard (read-only overview)
