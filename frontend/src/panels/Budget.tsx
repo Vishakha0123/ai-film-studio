@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useStudio } from '../studio'
 import * as api from '../api'
-import type { ProductionBudget, BudgetCategory, BudgetItem, ProductionExpense } from '../types'
+import type { ProductionBudget, BudgetCategory, BudgetItem, ProductionExpense, AIBudgetResult } from '../types'
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -116,7 +116,7 @@ function ExpenseRow({ exp, currency, canManage, projectId, onRefresh }: { exp: P
 
 /* ------------------------------------------------------------------ main */
 
-type Tab = 'overview' | 'expenses'
+type Tab = 'overview' | 'expenses' | 'ai-budget'
 
 export default function Budget() {
   const { project } = useStudio()
@@ -132,6 +132,12 @@ export default function Budget() {
   // Expense form
   const [expDesc, setExpDesc] = useState('')
   const [expAmount, setExpAmount] = useState('')
+
+  // AI Budget
+  const [aiResult, setAiResult] = useState<AIBudgetResult | null>(null)
+  const [aiLoading, setAiLoading] = useState(false)
+  const [aiError, setAiError] = useState('')
+  const [selectedScenario, setSelectedScenario] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     if (!projectId) return
@@ -163,6 +169,17 @@ export default function Budget() {
     await api.addExpense(projectId, { description: expDesc.trim(), amount: parseFloat(expAmount) || 0 })
     setExpDesc(''); setExpAmount('')
     load()
+  }
+
+  const handleGenerateAI = async () => {
+    setAiLoading(true); setAiError('')
+    try {
+      const result = await api.generateAIBudget(projectId, { currency: budget?.currency || 'INR' })
+      setAiResult(result)
+      if (result.scenarios.length > 0) setSelectedScenario(result.scenarios[0].level)
+    } catch (e) {
+      setAiError(e instanceof Error ? e.message : 'Could not generate AI budget.')
+    } finally { setAiLoading(false) }
   }
 
   if (loading) return <div className="flex items-center justify-center h-full text-zinc-500 text-sm">Loading budget…</div>
@@ -223,9 +240,9 @@ export default function Budget() {
 
       {/* Tabs */}
       <div className="flex gap-0 border-b" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
-        {(['overview', 'expenses'] as Tab[]).map(t => (
-          <button key={t} onClick={() => setTab(t)} className="px-5 py-2.5 text-xs font-medium transition-colors capitalize" style={{ color: tab === t ? '#d4a84b' : '#71717a', borderBottom: tab === t ? '2px solid #d4a84b' : '2px solid transparent' }}>
-            {t}
+        {([['overview', 'Overview'], ['expenses', 'Expenses'], ['ai-budget', 'AI Budget']] as [Tab, string][]).map(([t, label]) => (
+          <button key={t} onClick={() => setTab(t)} className="px-5 py-2.5 text-xs font-medium transition-colors" style={{ color: tab === t ? '#d4a84b' : '#71717a', borderBottom: tab === t ? '2px solid #d4a84b' : '2px solid transparent' }}>
+            {label}
           </button>
         ))}
       </div>
@@ -251,7 +268,118 @@ export default function Budget() {
             ))}
           </>
         )}
+
+        {tab === 'ai-budget' && (
+          <AIBudgetTab
+            result={aiResult}
+            loading={aiLoading}
+            error={aiError}
+            selectedScenario={selectedScenario}
+            setSelectedScenario={setSelectedScenario}
+            onGenerate={handleGenerateAI}
+            currency={currency}
+          />
+        )}
       </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ AI Budget */
+
+function AIBudgetTab({ result, loading, error, selectedScenario, setSelectedScenario, onGenerate, currency }: {
+  result: AIBudgetResult | null; loading: boolean; error: string
+  selectedScenario: string | null; setSelectedScenario: (s: string) => void
+  onGenerate: () => void; currency: string
+}) {
+  const scenario = result?.scenarios.find(s => s.level === selectedScenario) ?? null
+  const levelColor: Record<string, string> = { low: '#34d399', standard: '#d4a84b', high: '#f87171' }
+
+  return (
+    <div className="space-y-4">
+      {/* Generate button */}
+      {!result && (
+        <div className="text-center py-8">
+          <p className="text-sm text-zinc-400 mb-4">Analyze your screenplay, cast, locations and shooting days to generate Low, Standard and High budget scenarios with AI.</p>
+          <button onClick={onGenerate} disabled={loading}
+            className="px-6 py-2.5 rounded-lg text-sm font-semibold transition-all hover:opacity-90 disabled:opacity-50"
+            style={{ backgroundColor: '#d4a84b', color: '#09090b' }} data-testid="generate-ai-budget">
+            {loading ? 'Generating budget scenarios…' : 'Generate Budget with AI'}
+          </button>
+        </div>
+      )}
+      {error && <p className="text-sm text-red-300">{error}</p>}
+
+      {result && (
+        <>
+          {/* Scenario selector */}
+          <div className="flex gap-2">
+            {result.scenarios.map(s => (
+              <button key={s.level} onClick={() => setSelectedScenario(s.level)}
+                className="flex-1 px-4 py-3 rounded-xl border text-center transition-all"
+                style={{
+                  borderColor: selectedScenario === s.level ? levelColor[s.level] || '#d4a84b' : 'rgba(255,255,255,0.06)',
+                  backgroundColor: selectedScenario === s.level ? `${levelColor[s.level] || '#d4a84b'}10` : '#111113',
+                }}>
+                <p className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">{s.label || s.level}</p>
+                <p className="text-lg font-semibold" style={{ color: levelColor[s.level] || '#d4a84b' }}>{fmt(s.totalBudget, s.currency || currency)}</p>
+              </button>
+            ))}
+          </div>
+
+          {/* Re-generate */}
+          <div className="flex justify-end">
+            <button onClick={onGenerate} disabled={loading} className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors disabled:opacity-50">
+              {loading ? 'Regenerating…' : 'Regenerate scenarios'}
+            </button>
+          </div>
+
+          {/* Selected scenario detail */}
+          {scenario && (
+            <div className="space-y-3">
+              {scenario.assumptions && (
+                <div className="px-4 py-3 rounded-xl border" style={{ borderColor: 'rgba(255,255,255,0.06)', backgroundColor: '#111113' }}>
+                  <p className="text-[10px] font-semibold tracking-widest uppercase text-zinc-500 mb-2">Assumptions</p>
+                  <p className="text-xs text-zinc-400 whitespace-pre-line">{scenario.assumptions}</p>
+                </div>
+              )}
+
+              {scenario.categories.map((cat, ci) => (
+                <div key={ci} className="rounded-xl border p-4" style={{ borderColor: 'rgba(255,255,255,0.06)', backgroundColor: 'rgba(255,255,255,0.02)' }}>
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="text-sm font-semibold text-zinc-200">{cat.name}</h3>
+                    <span className="text-xs font-medium" style={{ color: levelColor[scenario.level] || '#d4a84b' }}>{fmt(cat.subtotal, scenario.currency || currency)}</span>
+                  </div>
+                  {cat.items.map((item, ii) => (
+                    <div key={ii} className="flex items-center gap-3 px-3 py-1.5 text-xs">
+                      <span className="flex-1 text-zinc-400">{item.name}</span>
+                      {item.rateRequired ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium" style={{ color: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.1)' }}>Rate Required</span>
+                      ) : (
+                        <>
+                          <span className="text-zinc-600">{item.quantity} {item.unit} × {fmt(item.rate, scenario.currency || currency)}</span>
+                          <span className="text-zinc-300 font-medium w-24 text-right">{fmt(item.total, scenario.currency || currency)}</span>
+                        </>
+                      )}
+                      {item.notes && <span className="text-zinc-600 text-[10px]">{item.notes}</span>}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Recommendations */}
+          {result.recommendations && result.recommendations.length > 0 && (
+            <div className="px-4 py-3 rounded-xl border" style={{ borderColor: 'rgba(212,168,75,0.2)', backgroundColor: 'rgba(212,168,75,0.05)' }}>
+              <p className="text-[10px] font-semibold tracking-widest uppercase mb-2" style={{ color: '#d4a84b' }}>AI Recommendations</p>
+              <ul className="space-y-1">
+                {result.recommendations.map((r, i) => <li key={i} className="text-xs text-zinc-400">• {r}</li>)}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
     </div>
   )
 }

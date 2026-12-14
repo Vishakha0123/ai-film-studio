@@ -1,5 +1,7 @@
-"""Production: AI Script Breakdown, Script Revision Intelligence and Team Collaboration."""
+"""Production: AI Script Breakdown, Script Revision Intelligence, Team Collaboration, and AI-enhanced production features."""
 
+import json
+import logging
 import re
 from typing import Literal
 
@@ -10,11 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, get_current_user
 from app.db import get_db
-from app.models import AIJob, Project, ProjectMember, ScriptBreakdown, User
+from app.models import AIJob, Project, ProductionBudget, ProjectMember, ScriptBreakdown, User
+from app.providers import ProviderError, story_provider
 from app.schemas import JobOut, Schema, UTCDateTime
 from app.services import breakdown as bd
 from app.services.access import MAX_MEMBERS, ROLES, project_access
 from app.services.jobs import create_job
+
+log = logging.getLogger("cineai.production")
 
 router = APIRouter()
 
@@ -145,6 +150,135 @@ def start_breakdown(project_id: str, body: BreakdownRequest, background: Backgro
         return running
     return create_job(db, background, project_id=project.id, user_id=user.id, task="breakdown",
                       params=body.model_dump(by_alias=True, exclude_none=True))
+
+
+# ---------------------------------------------------------------- AI: song analysis
+
+class SongAnalysisRequest(Schema):
+    """Optional overrides — the endpoint pulls defaults from the film."""
+    language: str | None = None
+
+
+@router.post("/projects/{project_id}/analyze-songs")
+def analyze_songs(project_id: str, body: SongAnalysisRequest | None = None,
+                  db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Analyze the screenplay and recommend songs (count, titles, purposes, moods)."""
+    project = project_access(db, project_id, user, "edit").project
+    film = project.film or {}
+    screenplay = (film.get("screenplay") or {}).get("content", "")
+    if len(screenplay.split()) < 20:
+        raise HTTPException(409, detail="Write a screenplay first — the AI needs it to recommend songs.")
+
+    provider = story_provider()
+    try:
+        result = provider.analyze_songs(
+            screenplay,
+            title=film.get("title") or project.title,
+            genre=film.get("genre", "drama"),
+            tone=film.get("tone", ""),
+            language=(body.language if body else None) or film.get("language", "Hindi"),
+        )
+    except ProviderError as e:
+        raise HTTPException(502, detail=str(e)) from e
+
+    return result.data
+
+
+# ---------------------------------------------------------------- AI: location suggestions
+
+class LocationSuggestRequest(Schema):
+    country: str = "India"
+    state: str = ""
+    city: str = ""
+
+
+@router.post("/projects/{project_id}/suggest-locations")
+def suggest_locations(project_id: str, body: LocationSuggestRequest,
+                      db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Suggest filming locations based on breakdown locations and user's region."""
+    project = project_access(db, project_id, user, "edit").project
+
+    # Get the latest breakdown
+    row = db.scalars(
+        select(ScriptBreakdown).where(ScriptBreakdown.project_id == project.id)
+        .order_by(ScriptBreakdown.version.desc())
+    ).first()
+    if not row:
+        raise HTTPException(409, detail="Run Script Breakdown first — the AI needs location data.")
+
+    locations = (row.data.get("locations") or [])
+    if not locations:
+        raise HTTPException(409, detail="The breakdown has no locations to analyze.")
+
+    film = project.film or {}
+    provider = story_provider()
+    try:
+        result = provider.suggest_locations(
+            locations,
+            country=body.country,
+            state=body.state,
+            city=body.city,
+            genre=film.get("genre", "drama"),
+            tone=film.get("tone", ""),
+        )
+    except ProviderError as e:
+        raise HTTPException(502, detail=str(e)) from e
+
+    return result.data
+
+
+# ---------------------------------------------------------------- AI: production plan
+
+class ProductionPlanRequest(Schema):
+    """Optional context for the production plan generator."""
+    pass
+
+
+@router.post("/projects/{project_id}/generate-production-plan")
+def generate_production_plan(project_id: str, body: ProductionPlanRequest | None = None,
+                             db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Generate AI production plan from screenplay, breakdown, and budget data."""
+    project = project_access(db, project_id, user, "edit").project
+    film = project.film or {}
+
+    # Get breakdown data
+    row = db.scalars(
+        select(ScriptBreakdown).where(ScriptBreakdown.project_id == project.id)
+        .order_by(ScriptBreakdown.version.desc())
+    ).first()
+    if not row:
+        raise HTTPException(409, detail="Run Script Breakdown first — the AI needs it.")
+
+    totals = row.data.get("totals", {})
+    locations = row.data.get("locations", [])
+    cast = row.data.get("cast", [])
+
+    # Check for budget
+    budget = db.scalars(
+        select(ProductionBudget).where(ProductionBudget.project_id == project.id)
+        .order_by(ProductionBudget.created_at.desc())
+    ).first()
+    budget_status = "No budget created yet"
+    if budget:
+        budget_status = f"Budget '{budget.name}' exists, status: {budget.status}, currency: {budget.currency}"
+
+    provider = story_provider()
+    try:
+        result = provider.generate_production_plan(
+            title=film.get("title") or project.title,
+            genre=film.get("genre", "drama"),
+            total_scenes=totals.get("scenes", 0),
+            shooting_days=totals.get("shootDays", 20),
+            cast_count=totals.get("cast", 0),
+            location_count=totals.get("locations", 0),
+            locations=json.dumps(locations[:30], default=str),
+            cast=json.dumps(cast[:30], default=str),
+            budget_status=budget_status,
+        )
+    except ProviderError as e:
+        raise HTTPException(502, detail=str(e)) from e
+
+    return result.data
 
 
 # ---------------------------------------------------------------- team

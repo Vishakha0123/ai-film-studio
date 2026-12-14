@@ -631,3 +631,35 @@ export async function removeTask(projectId: string, taskId: string): Promise<voi
 export async function getDashboard(projectId: string): Promise<DashboardData> {
   return request<DashboardData>(`/projects/${pid(projectId)}/dashboard`)
 }
+
+/* ---------- AI-Enhanced Production Features ---------- */
+
+import type { AIBudgetResult, AIProductionPlanResult, LocationSuggestionResult, SongAnalysisResult } from '../types'
+
+/** Analyze the screenplay and recommend songs (count, titles, purposes, moods). */
+export async function analyzeSongs(projectId: string, language?: string): Promise<SongAnalysisResult> {
+  return request<SongAnalysisResult>(`/projects/${pid(projectId)}/analyze-songs`, {
+    method: 'POST', body: JSON.stringify(language ? { language } : {}),
+  })
+}
+
+/** Suggest filming locations based on breakdown locations and user's region. */
+export async function suggestLocations(projectId: string, region: { country: string; state?: string; city?: string }): Promise<LocationSuggestionResult> {
+  return request<LocationSuggestionResult>(`/projects/${pid(projectId)}/suggest-locations`, {
+    method: 'POST', body: JSON.stringify(region),
+  })
+}
+
+/** Generate Low/Standard/High budget scenarios using AI analysis. */
+export async function generateAIBudget(projectId: string, opts: { currency?: string; productionBase?: string } = {}): Promise<AIBudgetResult> {
+  return request<AIBudgetResult>(`/projects/${pid(projectId)}/budget/generate-ai`, {
+    method: 'POST', body: JSON.stringify({ currency: opts.currency || 'INR', productionBase: opts.productionBase || 'Mumbai, India' }),
+  })
+}
+
+/** Generate AI production plan from screenplay, breakdown, and budget data. */
+export async function generateProductionPlan(projectId: string): Promise<AIProductionPlanResult> {
+  return request<AIProductionPlanResult>(`/projects/${pid(projectId)}/generate-production-plan`, {
+    method: 'POST', body: JSON.stringify({}),
+  })
+}

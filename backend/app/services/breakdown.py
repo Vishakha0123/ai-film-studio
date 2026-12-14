@@ -268,18 +268,68 @@ def build(scenes: list[dict], cast: dict[str, str]) -> dict:
 
 
 def shoot_days(pages: float) -> int:
+    """Simple shoot-day estimate (backward-compatible)."""
     return max(1, math.ceil(pages / PAGES_PER_DAY)) if pages else 0
 
 
+def shoot_days_estimate(scenes: list[dict], pages: float, locations: int) -> dict:
+    """Realistic min/recommended/max shooting day estimates based on scene complexity."""
+    if not pages:
+        return {"min": 0, "recommended": 0, "max": 0, "reasoning": "No pages to estimate"}
+
+    # Base: pages / pages-per-day
+    base_days = math.ceil(pages / PAGES_PER_DAY)
+
+    # Complexity factors
+    night_scenes = sum(1 for s in scenes if s.get("time") in NIGHT_TIMES)
+    ext_scenes = sum(1 for s in scenes if s.get("intExt") in ("EXT", "INT/EXT"))
+    has_stunts = any(r.get("category") in COSTLY for s in scenes for r in s.get("requirements", []))
+    unique_locations = locations
+
+    # Night scenes take ~25% longer, exteriors weather-dependent
+    night_factor = 1 + (night_scenes / max(1, len(scenes))) * 0.25
+    location_moves = max(0, unique_locations - 1)  # each company move costs ~half a day
+    move_days = math.ceil(location_moves * 0.5)
+    stunt_days = 2 if has_stunts else 0
+
+    recommended = max(1, math.ceil(base_days * night_factor) + move_days + stunt_days)
+    min_days = max(1, math.ceil(recommended * 0.7))  # aggressive schedule
+    max_days = math.ceil(recommended * 1.4)  # comfortable with contingency
+
+    parts = [f"{base_days} base days from {pages:.1f} pages"]
+    if night_scenes:
+        parts.append(f"{night_scenes} night scenes add time")
+    if move_days:
+        parts.append(f"{location_moves} location moves")
+    if stunt_days:
+        parts.append(f"{stunt_days} days for stunts/effects")
+
+    return {"min": min_days, "recommended": recommended, "max": max_days,
+            "reasoning": "; ".join(parts)}
+
+
+def production_phases(shooting_days: int) -> dict:
+    """Estimate pre-production, principal photography, and post-production durations in weeks."""
+    shoot_weeks = max(1, math.ceil(shooting_days / 5))
+    return {
+        "preProduction": {"weeks": max(2, shoot_weeks * 2), "notes": "Location scouting, casting, crew hiring, rehearsals"},
+        "principalPhotography": {"weeks": shoot_weeks, "notes": f"Based on {shooting_days} shooting days, 5-day weeks"},
+        "postProduction": {"weeks": max(4, shoot_weeks * 3), "notes": "Editing, color grading, sound design, VFX, music"},
+    }
+
+
 def totals(scenes: list[dict], characters: int, locations: int, pages: float) -> dict:
+    estimate = shoot_days_estimate(scenes, pages, locations)
     return {
         "scenes": len(scenes), "pages": pages, "characters": characters, "locations": locations,
         "dayScenes": sum(1 for s in scenes if s["time"] and s["time"] not in NIGHT_TIMES),
         "nightScenes": sum(1 for s in scenes if s["time"] in NIGHT_TIMES),
         "interiors": sum(1 for s in scenes if s["intExt"] == "INT"),
         "exteriors": sum(1 for s in scenes if s["intExt"] in ("EXT", "INT/EXT")),
-        "shootDays": shoot_days(pages),
+        "shootDays": estimate["recommended"],
         "pagesPerDay": PAGES_PER_DAY,
+        "shootDaysEstimate": estimate,
+        "productionPhases": production_phases(estimate["recommended"]),
     }
 
 

@@ -189,7 +189,7 @@ export interface BreakdownData {
   props: { name: string; scenes: number[] }[]
   costumes: { character: string; item: string; scenes: number[] }[]
   requirements: { category: string; item: string; scenes: number[] }[]
-  totals: { scenes: number; pages: number; characters: number; locations: number; dayScenes: number; nightScenes: number; interiors: number; exteriors: number; shootDays: number; pagesPerDay: number }
+  totals: { scenes: number; pages: number; characters: number; locations: number; dayScenes: number; nightScenes: number; interiors: number; exteriors: number; shootDays: number; pagesPerDay: number; shootDaysEstimate?: ShootDaysEstimate; productionPhases?: ProductionPhases }
 }
 
 type Change = { added: string[]; removed: string[] }
@@ -756,6 +756,149 @@ export interface DashboardData {
     currency: string
     status: string
   }
+}
+
+/* ---------- AI-Enhanced Production Features ---------- */
+
+/** A song recommendation from the AI song analyzer */
+export interface SongRecommendation {
+  title: string
+  purpose: string
+  mood: string
+  moment: string
+  style: string
+  singer: string
+  sceneDescription: string
+}
+
+/** Result from POST /projects/:id/analyze-songs */
+export interface SongAnalysisResult {
+  totalSongs: number
+  reasoning: string
+  songs: SongRecommendation[]
+}
+
+/** Filming location suggestion from AI */
+export interface LocationSuggestion {
+  scriptLocation: string
+  suggestedLocations: { name: string; city: string; state: string; why: string }[]
+  permits: string
+  estimatedCost: string
+}
+
+/** Shooting day estimate with min/recommended/max */
+export interface ShootDaysEstimate {
+  min: number
+  recommended: number
+  max: number
+  reasoning: string
+}
+
+/** Production phase durations */
+export interface ProductionPhases {
+  preProduction: { weeks: number; notes: string }
+  principalPhotography: { weeks: number; notes: string }
+  postProduction: { weeks: number; notes: string }
+}
+
+/** Shooting schedule entry from AI */
+export interface ShootingScheduleEntry {
+  day: number
+  date: string
+  location: string
+  scenes: number[]
+  callTime: string
+  estimatedWrap: string
+  notes: string
+}
+
+/** Result from POST /projects/:id/suggest-locations */
+export interface LocationSuggestionResult {
+  locationSuggestions: LocationSuggestion[]
+  shootingDays: ShootDaysEstimate
+  productionPhases: ProductionPhases
+  shootingSchedule: ShootingScheduleEntry[]
+}
+
+/** A budget item from AI generation */
+export interface AIBudgetItem {
+  name: string
+  quantity: number
+  unit: string
+  rate: number
+  total: number
+  rateRequired?: boolean
+  notes: string
+}
+
+/** A budget category from AI generation */
+export interface AIBudgetCategory {
+  name: string
+  items: AIBudgetItem[]
+  subtotal: number
+}
+
+/** A budget scenario (Low / Standard / High) */
+export interface BudgetScenario {
+  level: 'low' | 'standard' | 'high'
+  label: string
+  totalBudget: number
+  currency: string
+  categories: AIBudgetCategory[]
+  assumptions: string
+}
+
+/** Result from POST /projects/:id/budget/generate-ai */
+export interface AIBudgetResult {
+  scenarios: BudgetScenario[]
+  recommendations: string[]
+}
+
+/** A milestone from AI production plan */
+export interface ProductionMilestone {
+  name: string
+  phase: string
+  targetDate: string
+  dependencies: string[]
+  status: string
+}
+
+/** A task from AI production plan */
+export interface ProductionPlanTask {
+  title: string
+  department: string
+  assignee: string
+  priority: string
+  dueDate: string
+  phase: string
+  description: string
+}
+
+/** A risk identified by AI */
+export interface ProductionRisk {
+  risk: string
+  severity: 'low' | 'medium' | 'high'
+  mitigation: string
+  phase: string
+}
+
+/** An approval request from AI production plan */
+export interface ProductionApproval {
+  title: string
+  description: string
+  requiredFrom: string
+  deadline: string
+  status: string
+}
+
+/** Result from POST /projects/:id/generate-production-plan */
+export interface AIProductionPlanResult {
+  overview: { totalDuration: string; startDate: string; endDate: string; summary: string }
+  milestones: ProductionMilestone[]
+  tasks: ProductionPlanTask[]
+  shootSchedule: ShootingScheduleEntry[]
+  risks: ProductionRisk[]
+  approvals: ProductionApproval[]
 }
 
 /** The whole full-length film as text, for the Director's sections */

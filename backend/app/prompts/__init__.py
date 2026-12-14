@@ -19,3 +19,7 @@ def render(name: str, **values: object) -> str:
     return text
 ONE_PART = "one_part.v1"              # only the story, only the screenplay (with dialogue) or only the songs
 SCRIPT_BREAKDOWN = "script_breakdown.v1"  # production: scenes, cast, locations, props, costumes, requirements
+ANALYZE_SONGS = "analyze_songs.v1"        # AI song recommendations from screenplay analysis
+SUGGEST_LOCATIONS = "suggest_locations.v1" # filming location suggestions based on breakdown + region
+GENERATE_BUDGET = "generate_budget.v1"    # AI budget scenarios (low/standard/high)
+GENERATE_PRODUCTION_PLAN = "generate_production_plan.v1"  # AI production plan with schedule/tasks/risks

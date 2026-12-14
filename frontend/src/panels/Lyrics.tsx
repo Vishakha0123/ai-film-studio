@@ -2,9 +2,9 @@ import ScriptDownload from '../components/ScriptDownload'
 import SectionLanguage from '../components/SectionLanguage'
 import { useEffect, useState } from 'react'
 import { Elapsed } from '../lib/useElapsed'
-import { DEMO_MODE, assertCompleted, editProject, waitForJob, type EditAction } from '../api'
+import { DEMO_MODE, assertCompleted, editProject, waitForJob, analyzeSongs, type EditAction } from '../api'
 import { useFilm, useStudio } from '../studio'
-import type { Lyrics as LyricsData } from '../types'
+import type { Lyrics as LyricsData, SongAnalysisResult, SongRecommendation } from '../types'
 import MoreSongs from '../components/MoreSongs'
 import { useFilmEdit } from '../lib/useFilmEdit'
 import DirectAI from '../components/DirectAI'
@@ -26,6 +26,68 @@ const ACTIONS: Record<string, { action: EditAction; instruction: string }> = {
 const toContent = (l?: LyricsData): Record<Section, string> =>
   ({ Verse: l?.verse ?? '', 'Pre-Chorus': l?.preChorus ?? '', Chorus: l?.chorus ?? '', Bridge: l?.bridge ?? '' })
 
+/* ---------- Song Recommendation Card ---------- */
+
+function SongCard({ song, index, onGenerate, onDelete, generating, generated }: {
+  song: SongRecommendation; index: number; onGenerate: () => void; onDelete: () => void; generating: boolean; generated: boolean
+}) {
+  const [expanded, setExpanded] = useState(false)
+  return (
+    <div className="px-5 sm:px-6 py-5 rounded-xl" style={{ backgroundColor: '#111113', border: '1px solid rgba(255,255,255,0.06)' }} data-testid={`song-card-${index}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: 'rgba(212,168,75,0.15)', color: '#d4a84b' }}>
+              Song {index + 1}
+            </span>
+            {generated && <span className="text-xs px-2 py-0.5 rounded-full bg-green-900/30 text-green-400">Generated</span>}
+          </div>
+          <p className="text-sm font-semibold text-zinc-200 mt-2">{song.title}</p>
+          <p className="text-xs text-zinc-500 mt-1">{song.mood} · {song.style}</p>
+        </div>
+        <button onClick={() => setExpanded(!expanded)} className="text-xs text-zinc-500 hover:text-zinc-300 mt-1 shrink-0">
+          {expanded ? 'Less ▴' : 'More ▾'}
+        </button>
+      </div>
+
+      <p className="text-xs text-zinc-400 mt-3">{song.purpose}</p>
+
+      {expanded && (
+        <div className="mt-4 space-y-3 pt-3" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+          <div>
+            <p className="text-[10px] text-zinc-600 uppercase tracking-widest mb-1">Scene / Moment</p>
+            <p className="text-xs text-zinc-400">{song.sceneDescription || song.moment}</p>
+          </div>
+          {song.singer && (
+            <div>
+              <p className="text-[10px] text-zinc-600 uppercase tracking-widest mb-1">Suggested Singer</p>
+              <p className="text-xs text-zinc-400">{song.singer}</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="flex items-center gap-2 mt-4 pt-3" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+        {!generated && (
+          <button
+            onClick={onGenerate}
+            disabled={generating}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50"
+            style={{ backgroundColor: '#d4a84b', color: '#09090b' }}
+          >
+            {generating ? 'Generating…' : 'Generate Lyrics'}
+          </button>
+        )}
+        <button onClick={onDelete} className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-500 hover:text-red-400 border border-transparent hover:border-red-900/30">
+          Remove
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/* ---------- Main Panel ---------- */
+
 export default function Lyrics() {
   const film = useFilm()
   const { project, refreshProject } = useStudio()
@@ -35,6 +97,12 @@ export default function Lyrics() {
   const [content, setContent] = useState<Record<Section, string>>(() => toContent(song))
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // Song analysis state
+  const [analysis, setAnalysis] = useState<SongAnalysisResult | null>(null)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [generatingSong, setGeneratingSong] = useState<number | null>(null)
+  const [generatedSongs, setGeneratedSongs] = useState<Set<number>>(new Set())
 
   const edit = useFilmEdit()
   const original = toContent(song)
@@ -61,6 +129,43 @@ export default function Lyrics() {
     }
   }
 
+  const handleAnalyzeSongs = async () => {
+    if (!project) return
+    setAnalyzing(true)
+    setError(null)
+    try {
+      const result = await analyzeSongs(project.id)
+      setAnalysis(result)
+      setGeneratedSongs(new Set())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not analyze songs.')
+    } finally {
+      setAnalyzing(false)
+    }
+  }
+
+  const handleGenerateSong = async (songRec: SongRecommendation, index: number) => {
+    if (!project) return
+    setGeneratingSong(index)
+    setError(null)
+    try {
+      const instruction = `Write a new song called "${songRec.title}" for this film. Purpose: ${songRec.purpose}. Mood: ${songRec.mood}. Style: ${songRec.style}. It plays during: ${songRec.sceneDescription || songRec.moment}. ${songRec.singer ? `Sung by ${songRec.singer}.` : ''}`
+      assertCompleted(await waitForJob(await editProject(project.id, 'continue', 'songs', instruction)))
+      await refreshProject()
+      setGeneratedSongs(prev => new Set([...prev, index]))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not generate song lyrics.')
+    } finally {
+      setGeneratingSong(null)
+    }
+  }
+
+  const handleRemoveSongRec = (index: number) => {
+    if (!analysis) return
+    const updated = { ...analysis, songs: analysis.songs.filter((_, i) => i !== index), totalSongs: analysis.totalSongs - 1 }
+    setAnalysis(updated.songs.length ? updated : null)
+  }
+
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 py-8" data-testid="panel-lyrics">
       <div className="max-w-2xl mx-auto space-y-6 animate-fade-up">
@@ -76,6 +181,51 @@ export default function Lyrics() {
         </div>
 
         {project && film.only === 'lyrics' && song && <ScriptDownload projectId={project.id} part="lyrics" />}
+
+        {/* AI Song Analysis — Analyze Screenplay for Song Recommendations */}
+        {project && !DEMO_MODE && (
+          <div className="px-5 sm:px-6 py-5 rounded-xl" style={{ backgroundColor: 'rgba(212,168,75,0.04)', border: '1px solid rgba(212,168,75,0.12)' }}>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold" style={{ color: '#d4a84b' }}>AI Song Recommendations</p>
+                <p className="text-xs text-zinc-500 mt-0.5">Analyze screenplay to suggest how many songs and what kind</p>
+              </div>
+              <button
+                onClick={handleAnalyzeSongs}
+                disabled={analyzing}
+                className="px-4 py-2 rounded-lg text-xs font-semibold disabled:opacity-50 shrink-0"
+                style={{ backgroundColor: '#d4a84b', color: '#09090b' }}
+              >
+                {analyzing ? <><Elapsed active className="mr-1 opacity-60" />Analyzing…</> : analysis ? 'Re-analyze' : 'Analyze Screenplay'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Song Recommendations */}
+        {analysis && (
+          <div className="space-y-4" data-testid="song-recommendations">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold tracking-widest uppercase" style={{ color: '#d4a84b' }}>
+                  Recommended: {analysis.totalSongs} songs
+                </p>
+                <p className="text-xs text-zinc-500 mt-1">{analysis.reasoning}</p>
+              </div>
+            </div>
+            {analysis.songs.map((s, i) => (
+              <SongCard
+                key={`${s.title}-${i}`}
+                song={s}
+                index={i}
+                onGenerate={() => handleGenerateSong(s, i)}
+                onDelete={() => handleRemoveSongRec(i)}
+                generating={generatingSong === i}
+                generated={generatedSongs.has(i)}
+              />
+            ))}
+          </div>
+        )}
 
         {!song ? (
           <div className="px-6 py-10 rounded-xl text-center" style={{ backgroundColor: '#111113', border: '1px dashed rgba(255,255,255,0.08)' }} data-testid="no-song">

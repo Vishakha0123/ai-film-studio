@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 from sqlalchemy import func, select
@@ -11,10 +14,13 @@ from app.auth import CurrentUser, get_current_user
 from app.db import get_db
 from app.models import (
     BudgetCategory, BudgetItem, ProductionBudget, ProductionExpense,
-    ProductionTask, ShootDay,
+    ProductionTask, Project, ScriptBreakdown, ShootDay,
 )
+from app.providers import ProviderError, story_provider
 from app.schemas import Schema, UTCDateTime
 from app.services.access import project_access
+
+log = logging.getLogger("cineai.budget")
 
 router = APIRouter()
 
@@ -561,6 +567,58 @@ def remove_task(project_id: str, task_id: str, db: Session = Depends(get_db),
         raise HTTPException(404, detail="Task not found")
     db.delete(task)
     db.commit()
+
+
+# ================================================================ AI Budget Generation
+
+class AIBudgetRequest(Schema):
+    currency: str = "INR"
+    production_base: str = "Mumbai, India"
+
+
+@router.post("/projects/{project_id}/budget/generate-ai")
+def generate_ai_budget(project_id: str, body: AIBudgetRequest,
+                       db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Generate Low/Standard/High budget scenarios using AI analysis."""
+    project_access(db, project_id, user, "edit")
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(404, detail="Project not found")
+
+    film = project.film or {}
+
+    # Get breakdown data for context
+    row = db.scalars(
+        select(ScriptBreakdown).where(ScriptBreakdown.project_id == project_id)
+        .order_by(ScriptBreakdown.version.desc())
+    ).first()
+    if not row:
+        raise HTTPException(409, detail="Run Script Breakdown first — the AI needs scene and location data.")
+
+    totals = row.data.get("totals", {})
+    locations = row.data.get("locations", [])
+    cast = row.data.get("cast", [])
+
+    provider = story_provider()
+    try:
+        result = provider.generate_budget(
+            title=film.get("title") or project.title,
+            genre=film.get("genre", "drama"),
+            language=film.get("language", "Hindi"),
+            total_scenes=totals.get("scenes", 0),
+            total_pages=totals.get("pages", 0),
+            shooting_days=totals.get("shootDays", 20),
+            cast_count=totals.get("cast", 0),
+            location_count=totals.get("locations", 0),
+            locations=json.dumps(locations[:20], default=str),
+            cast=json.dumps(cast[:20], default=str),
+            production_base=body.production_base,
+            currency=body.currency,
+        )
+    except ProviderError as e:
+        raise HTTPException(502, detail=str(e)) from e
+
+    return result.data
 
 
 # ================================================================ Dashboard (read-only overview)

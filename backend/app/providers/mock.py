@@ -82,6 +82,116 @@ class MockStory(StoryProvider):
         film["title"] = f"{film.get('title', 'Untitled')} ({native_name(language)})"
         return ProviderResult(film, provider="mock", model="echo")
 
+    # --- AI-enhanced production features (mock) ---
+
+    async def analyze_songs(self, screenplay: str, *, title: str, genre: str, tone: str, language: str) -> ProviderResult:
+        songs = [
+            {"title": "Theme of the Heart", "purpose": "Theme Song", "mood": "Hopeful yet melancholic",
+             "moment": "Opening credits", "style": "Soft Ballad", "singer": "Narrator",
+             "sceneDescription": "Sets the emotional tone for the entire film"},
+            {"title": "Shadows Fall", "purpose": "Emotional Peak", "mood": "Dark and intense",
+             "moment": "The revelation scene", "style": "Orchestral Drama", "singer": "Chorus",
+             "sceneDescription": "Accompanies the major twist in the story"},
+            {"title": "Light Returns", "purpose": "Resolution", "mood": "Uplifting",
+             "moment": "Final scene / Closing credits", "style": "Folk Chorus", "singer": "Narrator",
+             "sceneDescription": "Brings emotional closure to the story"},
+        ]
+        return ProviderResult({"totalSongs": 3, "reasoning": "The film's emotional arc supports three key musical moments.",
+                               "songs": songs}, provider="mock", model="echo")
+
+    async def suggest_locations(self, locations: list[dict], *, country: str, state: str, city: str,
+                                genre: str, tone: str) -> ProviderResult:
+        suggestions = []
+        for loc in locations[:10]:
+            suggestions.append({
+                "scriptLocation": loc.get("name", "Unknown"),
+                "suggestions": [{"name": f"Suggested location near {city}", "address": f"{city}, {state}",
+                                 "reason": f"Matches the visual requirements for {loc.get('name', '')}",
+                                 "permitNotes": "Standard filming permit required", "estimatedCostLevel": "medium"}]
+            })
+        days = max(5, len(locations) * 2)
+        return ProviderResult({
+            "locationSuggestions": suggestions,
+            "shootingDays": {"min": max(3, days - 3), "recommended": days, "max": days + 5,
+                             "reasoning": f"Based on {len(locations)} locations and scene complexity"},
+            "productionPhases": {
+                "preProduction": {"weeks": 4, "notes": "Location scouting, casting, crew hiring"},
+                "principalPhotography": {"weeks": max(1, days // 5), "notes": "Based on shooting schedule"},
+                "postProduction": {"weeks": 6, "notes": "Editing, color grading, sound design, VFX"}
+            },
+            "shootingSchedule": [{"locationGroup": loc.get("name", "Location"), "scriptLocations": [loc.get("name", "")],
+                                  "scenes": loc.get("scenes", [])[:3], "estimatedDays": 2,
+                                  "notes": "Group nearby scenes"} for loc in locations[:8]]
+        }, provider="mock", model="echo")
+
+    async def generate_budget(self, *, title: str, genre: str, language: str, total_scenes: int,
+                              total_pages: float, shooting_days: int, cast_count: int,
+                              location_count: int, locations: str, cast: str,
+                              production_base: str, currency: str) -> ProviderResult:
+        base = shooting_days * 50000
+        scenarios = []
+        for level, name, mult in [("low", "Low Budget", 0.5), ("standard", "Standard", 1.0), ("high", "High Budget", 2.0)]:
+            total = int(base * mult)
+            scenarios.append({
+                "name": name, "level": level, "totalEstimated": total,
+                "description": f"{'Indie' if level == 'low' else 'Professional' if level == 'standard' else 'Premium'} production",
+                "categories": [
+                    {"name": cat, "allocated": int(total * pct), "items": [
+                        {"name": f"{cat} - General", "description": f"General {cat.lower()} costs",
+                         "quantity": 1, "unit": "flat", "rate": int(total * pct), "estimated": int(total * pct),
+                         "rateRequired": False, "notes": ""}
+                    ]} for cat, pct in [
+                        ("Story & Rights", 0.03), ("Producers & Direction", 0.08), ("Cast & Talent", 0.15),
+                        ("Extras & Stand-ins", 0.02), ("Crew & Labor", 0.12), ("Production Design", 0.05),
+                        ("Art & Set Construction", 0.04), ("Costumes & Wardrobe", 0.03), ("Camera & Equipment", 0.08),
+                        ("Lighting & Electrical", 0.05), ("Sound & Music", 0.06), ("Locations & Permits", 0.07),
+                        ("Transportation & Travel", 0.07), ("Post-Production", 0.15),
+                    ]
+                ]
+            })
+        return ProviderResult({"scenarios": scenarios, "recommendations": [
+            f"Recommended budget for {shooting_days} shoot days with {cast_count} cast members",
+            "Consider weather cover days in the schedule"]}, provider="mock", model="echo")
+
+    async def generate_production_plan(self, *, title: str, genre: str, total_scenes: int,
+                                       shooting_days: int, cast_count: int, location_count: int,
+                                       locations: str, cast: str, budget_status: str) -> ProviderResult:
+        return ProviderResult({
+            "overview": f"Production plan for '{title}' — a {genre} film with {total_scenes} scenes across {location_count} locations.",
+            "milestones": [
+                {"title": "Script Lock", "phase": "pre_production", "weekOffset": -6, "description": "Final screenplay approved"},
+                {"title": "Cast Finalized", "phase": "pre_production", "weekOffset": -4, "description": "All principal cast confirmed"},
+                {"title": "Locations Secured", "phase": "pre_production", "weekOffset": -3, "description": "All permits and locations confirmed"},
+                {"title": "Principal Photography Begins", "phase": "production", "weekOffset": 0, "description": "First day of shooting"},
+                {"title": "Principal Photography Wraps", "phase": "production", "weekOffset": max(1, shooting_days // 5), "description": "Last day of shooting"},
+                {"title": "Rough Cut", "phase": "post_production", "weekOffset": max(1, shooting_days // 5) + 4, "description": "First assembly edit complete"},
+                {"title": "Final Delivery", "phase": "post_production", "weekOffset": max(1, shooting_days // 5) + 10, "description": "Final master delivered"},
+            ],
+            "tasks": [
+                {"title": "Location scouting", "description": "Scout and secure all filming locations", "department": "Production", "phase": "pre_production", "priority": "high", "estimatedDays": 5},
+                {"title": "Casting sessions", "description": "Auditions for supporting roles and extras", "department": "Casting", "phase": "pre_production", "priority": "high", "estimatedDays": 7},
+                {"title": "Crew hiring", "description": "Hire department heads and key crew", "department": "Production", "phase": "pre_production", "priority": "high", "estimatedDays": 10},
+                {"title": "Equipment rental", "description": "Secure camera, lighting, and sound equipment", "department": "Camera", "phase": "pre_production", "priority": "medium", "estimatedDays": 3},
+                {"title": "Wardrobe prep", "description": "Design and procure costumes", "department": "Wardrobe", "phase": "pre_production", "priority": "medium", "estimatedDays": 14},
+                {"title": "Edit assembly", "description": "Rough cut assembly from dailies", "department": "Post-Production", "phase": "post_production", "priority": "high", "estimatedDays": 14},
+                {"title": "Color grading", "description": "Color correction and grading", "department": "Post-Production", "phase": "post_production", "priority": "medium", "estimatedDays": 7},
+                {"title": "Sound design", "description": "Sound effects, foley, and mixing", "department": "Sound", "phase": "post_production", "priority": "medium", "estimatedDays": 10},
+            ],
+            "shootSchedule": [{"dayNumber": i + 1, "title": f"Day {i + 1}", "location": f"Location {(i % location_count) + 1}",
+                               "scenes": [i * 2 + 1, i * 2 + 2], "callTime": "06:00", "estimatedWrap": "18:00",
+                               "notes": ""} for i in range(min(shooting_days, 20))],
+            "risks": [
+                {"risk": "Weather delays for exterior shoots", "severity": "medium", "mitigation": "Build 2 weather cover days", "phase": "production"},
+                {"risk": "Cast scheduling conflicts", "severity": "high", "mitigation": "Confirm availability before locking schedule", "phase": "pre_production"},
+                {"risk": "Budget overrun on locations", "severity": "medium", "mitigation": "Have backup locations identified", "phase": "pre_production"},
+            ],
+            "approvals": [
+                {"item": "Final shooting schedule", "department": "Production", "requiredBy": "pre_production"},
+                {"item": "Budget sign-off", "department": "Finance", "requiredBy": "pre_production"},
+                {"item": "Location permits", "department": "Locations", "requiredBy": "pre_production"},
+            ]
+        }, provider="mock", model="echo")
+
     async def edit(self, memory: dict, target: str, instruction: str, *, language: str = "en") -> ProviderResult:
         value = copy.deepcopy(memory.get(target))
         if target == "characters" and isinstance(value, list):
