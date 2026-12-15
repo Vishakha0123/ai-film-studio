@@ -10,7 +10,9 @@ import json
 import httpx
 
 from app.config import get_settings
-from app.prompts import EDIT, FILM_OUTLINE, ONE_PART, PLAN_FILM, SCENE_BREAKDOWN, SCRIPT_BREAKDOWN, FILM_TREATMENT, TRANSLATE_FILM, render
+from app.prompts import (EDIT, FILM_OUTLINE, ONE_PART, PLAN_FILM, SCENE_BREAKDOWN, SCRIPT_BREAKDOWN,
+                         FILM_TREATMENT, TRANSLATE_FILM, ANALYZE_SONGS, SUGGEST_LOCATIONS,
+                         GENERATE_BUDGET, GENERATE_PRODUCTION_PLAN, render)
 from app.providers._json import extract_json
 from app.providers.base import ProviderError, ProviderResult, STTProvider, StoryProvider, TTSProvider
 from app.services.languages import describe
@@ -145,6 +147,41 @@ class SarvamStory(StoryProvider):
     async def translate_film(self, memory: dict, language: str) -> ProviderResult:
         prompt = render(TRANSLATE_FILM, output_language=describe(language),
                         memory=json.dumps(memory, ensure_ascii=False))
+        return await self._chat(prompt, effort_setting=get_settings().SARVAM_EDIT_REASONING_EFFORT)
+
+    # --- AI-enhanced production features ---
+
+    async def analyze_songs(self, screenplay: str, *, title: str, genre: str, tone: str, language: str) -> ProviderResult:
+        prompt = render(ANALYZE_SONGS, screenplay=screenplay[:8000], title=title, genre=genre, tone=tone,
+                        output_language=describe(language))
+        return await self._chat(prompt, effort_setting=get_settings().SARVAM_EDIT_REASONING_EFFORT)
+
+    async def suggest_locations(self, locations: list[dict], *, country: str, state: str, city: str,
+                                genre: str, tone: str) -> ProviderResult:
+        loc_text = json.dumps(locations, ensure_ascii=False)[:4000]
+        prompt = render(SUGGEST_LOCATIONS, locations=loc_text, country=country, state=state, city=city,
+                        genre=genre, tone=tone)
+        return await self._chat(prompt, effort_setting=get_settings().SARVAM_EDIT_REASONING_EFFORT)
+
+    async def generate_budget(self, *, title: str, genre: str, language: str, total_scenes: int,
+                              total_pages: float, shooting_days: int, cast_count: int,
+                              location_count: int, locations: str, cast: str,
+                              production_base: str, currency: str) -> ProviderResult:
+        prompt = render(GENERATE_BUDGET, title=title, genre=genre, language=language,
+                        total_scenes=total_scenes, total_pages=total_pages, shooting_days=shooting_days,
+                        cast_count=cast_count, location_count=location_count, locations=locations,
+                        cast=cast, production_base=production_base, currency=currency)
+        return await self._chat(prompt, effort_setting=get_settings().SARVAM_EDIT_REASONING_EFFORT)
+
+    async def generate_production_plan(self, *, title: str, genre: str, total_scenes: int,
+                                       shooting_days: int, cast_count: int, location_count: int,
+                                       locations: str, cast: str, budget_status: str,
+                                       current_date: str = "") -> ProviderResult:
+        from datetime import date as _date
+        today = current_date or _date.today().isoformat()
+        prompt = render(GENERATE_PRODUCTION_PLAN, title=title, genre=genre, total_scenes=total_scenes,
+                        shooting_days=shooting_days, cast_count=cast_count, location_count=location_count,
+                        locations=locations, cast=cast, budget_status=budget_status, current_date=today)
         return await self._chat(prompt, effort_setting=get_settings().SARVAM_EDIT_REASONING_EFFORT)
 
 

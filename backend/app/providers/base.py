@@ -61,6 +61,31 @@ class StoryProvider(ABC):
         """Return {"script", "continuity", "shots": [...]} for one scene."""
         raise ProviderError(f"{self.__class__.__name__} can't plan long films")
 
+    # --- AI-enhanced production features (optional, used by production modules) ---
+
+    async def analyze_songs(self, screenplay: str, *, title: str, genre: str, tone: str, language: str) -> ProviderResult:
+        """Analyze screenplay and recommend songs: count, titles, purposes, moods, scenes."""
+        raise ProviderError(f"{self.__class__.__name__} can't analyze songs")
+
+    async def suggest_locations(self, locations: list[dict], *, country: str, state: str, city: str,
+                                genre: str, tone: str) -> ProviderResult:
+        """Suggest real filming locations for breakdown locations based on production region."""
+        raise ProviderError(f"{self.__class__.__name__} can't suggest locations")
+
+    async def generate_budget(self, *, title: str, genre: str, language: str, total_scenes: int,
+                              total_pages: float, shooting_days: int, cast_count: int,
+                              location_count: int, locations: str, cast: str,
+                              production_base: str, currency: str) -> ProviderResult:
+        """Generate Low/Standard/High budget scenarios for the film."""
+        raise ProviderError(f"{self.__class__.__name__} can't generate budgets")
+
+    async def generate_production_plan(self, *, title: str, genre: str, total_scenes: int,
+                                       shooting_days: int, cast_count: int, location_count: int,
+                                       locations: str, cast: str, budget_status: str,
+                                       current_date: str = "") -> ProviderResult:
+        """Generate production plan with milestones, tasks, schedule, risks."""
+        raise ProviderError(f"{self.__class__.__name__} can't generate production plans")
+
 
 class ImageProvider(ABC):
     @abstractmethod

@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, DEMO_MODE, assertCompleted, createProject, getBreakdown, getProject, startBreakdown, uploadDocument, waitForJob } from '../api'
+import { ApiError, DEMO_MODE, assertCompleted, createProject, getBreakdown, getProject, startBreakdown, suggestLocations, uploadDocument, waitForJob } from '../api'
 import { useStudio } from '../studio'
 import { Elapsed } from '../lib/useElapsed'
-import type { Breakdown as BreakdownT, BreakdownState, Job, RevisionImpact } from '../types'
+import type { Breakdown as BreakdownT, BreakdownState, Job, LocationSuggestionResult, RevisionImpact } from '../types'
 
 const SCRIPT_ACCEPT = '.pdf,.docx,.txt,.md,.fountain'
 const GOLD = '#d4a84b'
-const TABS = ['scenes', 'cast', 'locations', 'props', 'costumes', 'requirements', 'revisions'] as const
+const TABS = ['scenes', 'cast', 'locations', 'filming', 'props', 'costumes', 'requirements', 'revisions'] as const
 type Tab = (typeof TABS)[number]
 const TAB_LABEL: Record<Tab, string> = {
-  scenes: 'Scenes', cast: 'Cast', locations: 'Locations', props: 'Props', costumes: 'Costumes', requirements: 'Requirements', revisions: 'Revisions',
+  scenes: 'Scenes', cast: 'Cast', locations: 'Locations', filming: 'Filming', props: 'Props', costumes: 'Costumes', requirements: 'Requirements', revisions: 'Revisions',
 }
 
 /** 1.375 → "1 3/8" (scripts are measured in eighths of a page). */
@@ -40,6 +40,10 @@ export default function Breakdown() {
   const fileRef = useRef<HTMLInputElement>(null)
   const canEdit = project?.access?.canEdit ?? true
   const projectId = project?.id
+  /* ---- Filming / Location Suggestions state ---- */
+  const [locationResult, setLocationResult] = useState<LocationSuggestionResult | null>(null)
+  const [suggestingLocations, setSuggestingLocations] = useState(false)
+  const [region, setRegion] = useState({ country: 'India', state: '', city: '' })
 
   const load = useCallback(async () => {
     if (!projectId || DEMO_MODE) return null
@@ -201,6 +205,19 @@ export default function Breakdown() {
             {tab === 'scenes' && <ScenesTab b={b} />}
             {tab === 'cast' && <ListTable head={['Character', 'Scenes', 'Pages']} rows={b.data.characters.map(c => [<><span className="font-medium text-zinc-200">{c.name}</span>{c.description && <span className="block text-zinc-500">{c.description}</span>}</>, `${c.scenes.length} · ${scenesList(c.scenes)}`, formatPages(c.pages)])} empty="No characters found." />}
             {tab === 'locations' && <ListTable head={['Location', 'Int/Ext · time', 'Scenes', 'Pages']} rows={b.data.locations.map(l => [<span className="font-medium text-zinc-200">{l.name}</span>, [l.intExt.join('/'), l.times.join(', ')].filter(Boolean).join(' · ') || '—', `${l.scenes.length} · ${scenesList(l.scenes)}`, formatPages(l.pages)])} empty="No locations found." />}
+            {tab === 'filming' && projectId && (
+              <FilmingTab
+                projectId={projectId}
+                b={b}
+                region={region}
+                setRegion={setRegion}
+                result={locationResult}
+                setResult={setLocationResult}
+                loading={suggestingLocations}
+                setLoading={setSuggestingLocations}
+                canEdit={canEdit}
+              />
+            )}
             {tab === 'props' && <ListTable head={['Prop', 'Scenes']} rows={b.data.props.map(p => [p.name, scenesList(p.scenes)])} empty="No props listed in the script." />}
             {tab === 'costumes' && <ListTable head={['Character', 'Costume', 'Scenes']} rows={b.data.costumes.map(c => [c.character || '—', c.item, scenesList(c.scenes)])} empty="The script doesn't call for specific costumes." />}
             {tab === 'requirements' && <ListTable head={['Department', 'Need', 'Scenes']} rows={b.data.requirements.map(r => [r.category, r.item, scenesList(r.scenes)])} empty="No special production needs found." />}
@@ -236,12 +253,15 @@ function Start({ canEdit, screenplay, onFilm, onUpload }: { canEdit: boolean; sc
 
 function Totals({ b }: { b: BreakdownT }) {
   const t = b.data.totals
+  const est = t.shootDaysEstimate
+  const phases = t.productionPhases
   const items: [string, string][] = [
-    ['Scenes', String(t.scenes)], ['Pages', formatPages(t.pages)], ['Shoot days*', String(t.shootDays)],
+    ['Scenes', String(t.scenes)], ['Pages', formatPages(t.pages)],
+    ['Shoot days*', est ? `${est.min}–${est.max}` : String(t.shootDays)],
     ['Cast', String(t.characters)], ['Locations', String(t.locations)], ['Day / night', `${t.dayScenes} / ${t.nightScenes}`],
   ]
   return (
-    <div>
+    <div className="space-y-3">
       <div className="grid grid-cols-3 sm:grid-cols-6 gap-2" data-testid="breakdown-totals">
         {items.map(([k, v]) => (
           <div key={k} className="px-3 py-3 rounded-xl border" style={{ borderColor: 'rgba(255,255,255,0.06)', backgroundColor: '#111113' }}>
@@ -250,7 +270,54 @@ function Totals({ b }: { b: BreakdownT }) {
           </div>
         ))}
       </div>
-      <p className="text-[11px] text-zinc-600 mt-1.5">*A rough guide at about {t.pagesPerDay} pages a day. Your real schedule depends on set-ups, locations and cast availability.</p>
+
+      {est && (
+        <div className="px-4 py-3 rounded-xl border" style={{ borderColor: 'rgba(255,255,255,0.06)', backgroundColor: '#111113' }}>
+          <p className="text-[10px] font-semibold tracking-widest uppercase text-zinc-500 mb-2">Shooting Days Estimate</p>
+          <div className="flex items-center gap-4">
+            <div className="text-center">
+              <p className="text-sm text-zinc-400">Min</p>
+              <p className="text-xl font-light" style={{ color: '#34d399' }}>{est.min}</p>
+            </div>
+            <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'rgba(255,255,255,0.06)' }}>
+              <div className="h-full rounded-full" style={{ width: `${((est.recommended - est.min) / (est.max - est.min)) * 100}%`, backgroundColor: GOLD, marginLeft: '0' }} />
+            </div>
+            <div className="text-center">
+              <p className="text-sm font-medium" style={{ color: GOLD }}>Recommended</p>
+              <p className="text-2xl font-light" style={{ color: GOLD }}>{est.recommended}</p>
+            </div>
+            <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'rgba(255,255,255,0.06)' }}>
+              <div className="h-full rounded-full" style={{ width: '100%', backgroundColor: 'rgba(255,255,255,0.1)' }} />
+            </div>
+            <div className="text-center">
+              <p className="text-sm text-zinc-400">Max</p>
+              <p className="text-xl font-light" style={{ color: '#f87171' }}>{est.max}</p>
+            </div>
+          </div>
+          {est.reasoning && <p className="text-xs text-zinc-500 mt-2">{est.reasoning}</p>}
+        </div>
+      )}
+
+      {phases && (
+        <div className="grid grid-cols-3 gap-2">
+          {([
+            ['Pre-Production', phases.preProduction, '#8b7cf6'],
+            ['Principal Photography', phases.principalPhotography, GOLD],
+            ['Post-Production', phases.postProduction, '#34d399'],
+          ] as const).map(([label, phase, color]) => (
+            <div key={label} className="px-3 py-3 rounded-xl border" style={{ borderColor: 'rgba(255,255,255,0.06)', backgroundColor: '#111113' }}>
+              <p className="text-lg font-light" style={{ color }}>{phase.weeks} weeks</p>
+              <p className="text-[10px] uppercase tracking-wider text-zinc-500">{label}</p>
+              {phase.notes && <p className="text-[11px] text-zinc-600 mt-1">{phase.notes}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <p className="text-[11px] text-zinc-600">
+        {est ? `*Estimated range based on ${t.scenes} scenes across ${t.locations} locations with ${t.characters} cast members.`
+          : `*A rough guide at about ${t.pagesPerDay} pages a day. Your real schedule depends on set-ups, locations and cast availability.`}
+      </p>
     </div>
   )
 }
@@ -300,6 +367,177 @@ function ListTable({ head, rows, empty }: { head: string[]; rows: React.ReactNod
           ))}
         </tbody>
       </table>
+    </div>
+  )
+}
+
+/* ---------------------------------------------------------------- Filming: Location Suggestions & Schedule */
+
+function FilmingTab({ projectId, b, region, setRegion, result, setResult, loading, setLoading, canEdit }: {
+  projectId: string; b: BreakdownT
+  region: { country: string; state: string; city: string }; setRegion: (r: { country: string; state: string; city: string }) => void
+  result: LocationSuggestionResult | null; setResult: (r: LocationSuggestionResult | null) => void
+  loading: boolean; setLoading: (v: boolean) => void; canEdit: boolean
+}) {
+  const [error, setError] = useState('')
+
+  const handleSuggest = async () => {
+    if (!region.country || !region.state) return
+    setLoading(true); setError('')
+    try {
+      const r = await suggestLocations(projectId, region)
+      setResult(r)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not get location suggestions.')
+    } finally { setLoading(false) }
+  }
+
+  return (
+    <div className="space-y-4" data-testid="filming-tab">
+      {/* Region input */}
+      <div className="px-4 py-4 rounded-xl border" style={{ borderColor: 'rgba(255,255,255,0.06)', backgroundColor: '#111113' }}>
+        <p className="text-[10px] font-semibold tracking-widest uppercase text-zinc-500 mb-3">Production Region</p>
+        <div className="grid grid-cols-3 gap-3 mb-3">
+          <div>
+            <label className="text-[11px] text-zinc-500 block mb-1">Country</label>
+            <input value={region.country} onChange={e => setRegion({ ...region, country: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg text-sm border" placeholder="India"
+              style={{ backgroundColor: '#09090b', borderColor: 'rgba(255,255,255,0.1)', color: '#f4f0ea' }} />
+          </div>
+          <div>
+            <label className="text-[11px] text-zinc-500 block mb-1">State / Region</label>
+            <input value={region.state} onChange={e => setRegion({ ...region, state: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg text-sm border" placeholder="Maharashtra"
+              style={{ backgroundColor: '#09090b', borderColor: 'rgba(255,255,255,0.1)', color: '#f4f0ea' }} />
+          </div>
+          <div>
+            <label className="text-[11px] text-zinc-500 block mb-1">City</label>
+            <input value={region.city} onChange={e => setRegion({ ...region, city: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg text-sm border" placeholder="Mumbai"
+              style={{ backgroundColor: '#09090b', borderColor: 'rgba(255,255,255,0.1)', color: '#f4f0ea' }} />
+          </div>
+        </div>
+        {canEdit && (
+          <button onClick={() => void handleSuggest()} disabled={loading || !region.country || !region.state}
+            className="px-4 py-2 rounded-lg text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+            style={{ backgroundColor: GOLD, color: '#09090b' }} data-testid="suggest-locations-btn">
+            {loading ? 'Analyzing locations…' : 'Suggest Filming Locations'}
+          </button>
+        )}
+        {error && <p className="text-xs text-red-300 mt-2">{error}</p>}
+      </div>
+
+      {/* Script Locations summary */}
+      <div className="px-4 py-3 rounded-xl border" style={{ borderColor: 'rgba(255,255,255,0.06)', backgroundColor: '#111113' }}>
+        <p className="text-[10px] font-semibold tracking-widest uppercase text-zinc-500 mb-2">Script Locations ({b.data.locations.length})</p>
+        <div className="flex flex-wrap gap-1.5">
+          {b.data.locations.map(l => (
+            <span key={l.name} className="text-[11px] px-2 py-1 rounded-full" style={{ backgroundColor: 'rgba(212,168,75,0.1)', color: GOLD }}>
+              {l.name} ({l.scenes.length} sc)
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* AI Location Suggestions */}
+      {result && (
+        <>
+          {result.locationSuggestions.length > 0 && (
+            <div className="space-y-3">
+              <p className="text-[10px] font-semibold tracking-widest uppercase text-zinc-500">Filming Location Suggestions</p>
+              {result.locationSuggestions.map((loc, i) => (
+                <div key={i} className="px-4 py-3 rounded-xl border" style={{ borderColor: 'rgba(212,168,75,0.15)', backgroundColor: '#111113' }}>
+                  <p className="text-sm font-medium mb-1" style={{ color: '#f4f0ea' }}>{loc.scriptLocation}</p>
+                  <div className="space-y-1.5 ml-3">
+                    {loc.suggestedLocations.map((s, j) => (
+                      <p key={j} className="text-xs text-zinc-400">• <span className="text-zinc-300">{s.name}</span> — {s.city}, {s.state}{s.why ? ` · ${s.why}` : ''}</p>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-3 mt-2 text-[11px]">
+                    {loc.permits && <span className="text-zinc-500">Permits: <span className="text-zinc-300">{loc.permits}</span></span>}
+                    {loc.estimatedCost && <span className="text-zinc-500">Est. cost: <span style={{ color: GOLD }}>{loc.estimatedCost}</span></span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Shooting Days from AI */}
+          {result.shootingDays && (
+            <div className="px-4 py-3 rounded-xl border" style={{ borderColor: 'rgba(255,255,255,0.06)', backgroundColor: '#111113' }}>
+              <p className="text-[10px] font-semibold tracking-widest uppercase text-zinc-500 mb-2">AI Shooting Days Estimate</p>
+              <div className="flex items-center gap-6">
+                <div className="text-center">
+                  <p className="text-xs text-zinc-500">Min</p>
+                  <p className="text-xl font-light" style={{ color: '#34d399' }}>{result.shootingDays.min}</p>
+                </div>
+                <div className="text-center">
+                  <p className="text-xs font-medium" style={{ color: GOLD }}>Recommended</p>
+                  <p className="text-2xl font-light" style={{ color: GOLD }}>{result.shootingDays.recommended}</p>
+                </div>
+                <div className="text-center">
+                  <p className="text-xs text-zinc-500">Max</p>
+                  <p className="text-xl font-light" style={{ color: '#f87171' }}>{result.shootingDays.max}</p>
+                </div>
+              </div>
+              {result.shootingDays.reasoning && <p className="text-xs text-zinc-500 mt-2">{result.shootingDays.reasoning}</p>}
+            </div>
+          )}
+
+          {/* Production Phases from AI */}
+          {result.productionPhases && (
+            <div className="px-4 py-3 rounded-xl border" style={{ borderColor: 'rgba(255,255,255,0.06)', backgroundColor: '#111113' }}>
+              <p className="text-[10px] font-semibold tracking-widest uppercase text-zinc-500 mb-2">Production Timeline</p>
+              <div className="grid grid-cols-3 gap-3">
+                {([
+                  ['Pre-Production', result.productionPhases.preProduction, '#8b7cf6'],
+                  ['Principal Photography', result.productionPhases.principalPhotography, GOLD],
+                  ['Post-Production', result.productionPhases.postProduction, '#34d399'],
+                ] as const).map(([label, phase, color]) => (
+                  <div key={label} className="text-center">
+                    <p className="text-lg font-light" style={{ color }}>{phase.weeks} wks</p>
+                    <p className="text-[10px] uppercase tracking-wider text-zinc-500">{label}</p>
+                    {phase.notes && <p className="text-[11px] text-zinc-600 mt-1">{phase.notes}</p>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Shooting Schedule */}
+          {result.shootingSchedule && result.shootingSchedule.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-[10px] font-semibold tracking-widest uppercase text-zinc-500">Suggested Shooting Schedule</p>
+              <div className="overflow-x-auto rounded-xl border" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr style={{ backgroundColor: '#111113' }}>
+                      <th className="text-left font-medium text-zinc-500 px-3 py-2">Day</th>
+                      <th className="text-left font-medium text-zinc-500 px-3 py-2">Location</th>
+                      <th className="text-left font-medium text-zinc-500 px-3 py-2">Scenes</th>
+                      <th className="text-left font-medium text-zinc-500 px-3 py-2">Call Time</th>
+                      <th className="text-left font-medium text-zinc-500 px-3 py-2">Est. Wrap</th>
+                      <th className="text-left font-medium text-zinc-500 px-3 py-2">Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.shootingSchedule.map((entry, i) => (
+                      <tr key={i} className="border-t" style={{ borderColor: 'rgba(255,255,255,0.05)' }}>
+                        <td className="px-3 py-2 text-zinc-300 whitespace-nowrap">{entry.day}{entry.date ? ` · ${entry.date}` : ''}</td>
+                        <td className="px-3 py-2 text-zinc-400">{entry.location}</td>
+                        <td className="px-3 py-2 text-zinc-400">{Array.isArray(entry.scenes) ? entry.scenes.join(', ') : entry.scenes}</td>
+                        <td className="px-3 py-2 text-zinc-400">{entry.callTime || '—'}</td>
+                        <td className="px-3 py-2 text-zinc-400">{entry.estimatedWrap || '—'}</td>
+                        <td className="px-3 py-2 text-zinc-500">{entry.notes || ''}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   )
 }

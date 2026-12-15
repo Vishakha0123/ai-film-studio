@@ -223,7 +223,12 @@ def clean_scene(raw: dict, number: int, block: Block | None) -> dict:
 # ---------------------------------------------------------------- whole-film lists
 
 def _loc_key(s: dict) -> str:
-    return re.sub(r"[^A-Z0-9]+", " ", (s.get("location") or "").upper()).strip()
+    """Normalize a location name for deduplication. Keeps Unicode letters (Hindi, Tamil, etc.) and digits."""
+    raw = (s.get("location") or "").strip()
+    if not raw:
+        return ""
+    # Keep all Unicode word characters (letters from any script + digits) and collapse separators
+    return re.sub(r"[^\w]+", " ", raw, flags=re.UNICODE).strip().upper()
 
 
 def build(scenes: list[dict], cast: dict[str, str]) -> dict:
@@ -268,18 +273,110 @@ def build(scenes: list[dict], cast: dict[str, str]) -> dict:
 
 
 def shoot_days(pages: float) -> int:
+    """Simple shoot-day estimate (backward-compatible)."""
     return max(1, math.ceil(pages / PAGES_PER_DAY)) if pages else 0
 
 
+def shoot_days_estimate(scenes: list[dict], pages: float, locations: int) -> dict:
+    """Realistic min/recommended/max shooting day estimates based on scene complexity.
+
+    Factors: pages, scene count, location count, cast size, day/night ratio,
+    interior/exterior ratio, stunts, VFX, travel between locations.
+    """
+    if not pages:
+        return {"min": 0, "recommended": 0, "max": 0, "reasoning": "No pages to estimate",
+                "factors": {}}
+
+    total_scenes = len(scenes)
+    # Base: pages / pages-per-day (Indian productions average 3–5 pages/day)
+    base_days = math.ceil(pages / PAGES_PER_DAY)
+
+    # Complexity factors
+    night_scenes = sum(1 for s in scenes if s.get("time") in NIGHT_TIMES)
+    ext_scenes = sum(1 for s in scenes if s.get("intExt") in ("EXT", "INT/EXT"))
+    costly_reqs = [r for s in scenes for r in s.get("requirements", []) if r.get("category") in COSTLY]
+    stunt_scenes = sum(1 for s in scenes for r in s.get("requirements", []) if r.get("category") == "Stunts")
+    vfx_scenes = sum(1 for s in scenes for r in s.get("requirements", []) if r.get("category") == "VFX")
+    unique_cast = set()
+    for s in scenes:
+        unique_cast.update(s.get("characters", []))
+    cast_count = len(unique_cast)
+
+    # Night scenes take ~30% longer (lighting setup, crew fatigue, restricted hours)
+    night_ratio = night_scenes / max(1, total_scenes)
+    night_overhead_days = math.ceil(base_days * night_ratio * 0.30)
+
+    # Exterior scenes: weather contingency (Indian monsoon, summer heat)
+    ext_ratio = ext_scenes / max(1, total_scenes)
+    weather_days = math.ceil(base_days * ext_ratio * 0.15)
+
+    # Location moves: each company move costs ~half a day (packing, travel, setup)
+    location_moves = max(0, locations - 1)
+    move_days = math.ceil(location_moves * 0.5)
+
+    # Stunt/action sequences need dedicated days (rehearsal + safety + shoot)
+    stunt_days = min(5, math.ceil(stunt_scenes * 0.5)) if stunt_scenes else 0
+
+    # VFX-heavy scenes need additional setup time (green screen, tracking markers)
+    vfx_days = min(3, math.ceil(vfx_scenes * 0.3)) if vfx_scenes else 0
+
+    # Large cast scenes slow down (more setups, costume, makeup)
+    cast_overhead = 1 if cast_count > 15 else 0
+
+    recommended = max(1, base_days + night_overhead_days + weather_days + move_days
+                       + stunt_days + vfx_days + cast_overhead)
+    min_days = max(1, math.ceil(recommended * 0.75))   # aggressive schedule (experienced crew)
+    max_days = math.ceil(recommended * 1.35)            # comfortable with contingency
+
+    factors = {
+        "baseDays": base_days, "pages": round(pages, 1), "pagesPerDay": PAGES_PER_DAY,
+        "totalScenes": total_scenes, "nightScenes": night_scenes, "exteriorScenes": ext_scenes,
+        "locations": locations, "castMembers": cast_count,
+        "stuntScenes": stunt_scenes, "vfxScenes": vfx_scenes,
+        "nightOverheadDays": night_overhead_days, "weatherDays": weather_days,
+        "moveDays": move_days, "stuntDays": stunt_days, "vfxDays": vfx_days,
+    }
+
+    parts = [f"{base_days} base days from {pages:.1f} pages ({PAGES_PER_DAY} pages/day)"]
+    if night_overhead_days:
+        parts.append(f"+{night_overhead_days}d for {night_scenes} night scenes")
+    if weather_days:
+        parts.append(f"+{weather_days}d weather contingency ({ext_scenes} exteriors)")
+    if move_days:
+        parts.append(f"+{move_days}d for {location_moves} location moves")
+    if stunt_days:
+        parts.append(f"+{stunt_days}d for stunts/action")
+    if vfx_days:
+        parts.append(f"+{vfx_days}d for VFX setup")
+    if cast_overhead:
+        parts.append(f"+{cast_overhead}d large cast overhead ({cast_count} members)")
+
+    return {"min": min_days, "recommended": recommended, "max": max_days,
+            "reasoning": "; ".join(parts), "factors": factors}
+
+
+def production_phases(shooting_days: int) -> dict:
+    """Estimate pre-production, principal photography, and post-production durations in weeks."""
+    shoot_weeks = max(1, math.ceil(shooting_days / 5))
+    return {
+        "preProduction": {"weeks": max(2, shoot_weeks * 2), "notes": "Location scouting, casting, crew hiring, rehearsals"},
+        "principalPhotography": {"weeks": shoot_weeks, "notes": f"Based on {shooting_days} shooting days, 5-day weeks"},
+        "postProduction": {"weeks": max(4, shoot_weeks * 3), "notes": "Editing, color grading, sound design, VFX, music"},
+    }
+
+
 def totals(scenes: list[dict], characters: int, locations: int, pages: float) -> dict:
+    estimate = shoot_days_estimate(scenes, pages, locations)
     return {
         "scenes": len(scenes), "pages": pages, "characters": characters, "locations": locations,
         "dayScenes": sum(1 for s in scenes if s["time"] and s["time"] not in NIGHT_TIMES),
         "nightScenes": sum(1 for s in scenes if s["time"] in NIGHT_TIMES),
         "interiors": sum(1 for s in scenes if s["intExt"] == "INT"),
         "exteriors": sum(1 for s in scenes if s["intExt"] in ("EXT", "INT/EXT")),
-        "shootDays": shoot_days(pages),
+        "shootDays": estimate["recommended"],
         "pagesPerDay": PAGES_PER_DAY,
+        "shootDaysEstimate": estimate,
+        "productionPhases": production_phases(estimate["recommended"]),
     }
 
 
@@ -601,6 +698,8 @@ def heuristic_scene(text: str, number: int) -> dict:
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     heading = lines[0] if lines and _HEADING.match(lines[0]) else ""
     body = "\n".join(lines[1:] if heading else lines)
+    # Extract location, intExt, time from the heading (so even without clean_scene these are populated)
+    int_ext, location, time = parse_heading(heading) if heading else ("", "", "")
     chars = []
     for ln in lines[1:] if heading else lines:
         cue = _name(ln)
@@ -611,7 +710,8 @@ def heuristic_scene(text: str, number: int) -> dict:
     props = [w for w in _PROP_WORDS if re.search(rf"\b{re.escape(w)}\b", low)]
     reqs = [{"category": c, "item": i} for w, (c, i) in _REQ_WORDS.items() if re.search(rf"\b{w}\b", low)]
     first = next((ln for ln in (lines[1:] if heading else lines) if ln.upper() != ln), "")
-    return {"number": number, "heading": heading, "summary": first[:200], "characters": chars,
+    return {"number": number, "heading": heading, "intExt": int_ext, "location": location, "time": time,
+            "summary": first[:200], "characters": chars,
             "props": props, "costumes": [], "requirements": reqs, "extras": ""}
 
 

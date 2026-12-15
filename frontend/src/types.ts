@@ -1,9 +1,9 @@
 export type Screen = 'landing' | 'login' | 'onboarding' | 'director' | 'generation' | 'teaser' | 'export'
-export type Panel = 'chat' | 'story' | 'characters' | 'screenplay' | 'dialogue' | 'lyrics' | 'scenes' | 'storyboard' | 'audio' | 'music' | 'breakdown' | 'team'
+export type Panel = 'chat' | 'story' | 'characters' | 'screenplay' | 'dialogue' | 'lyrics' | 'scenes' | 'storyboard' | 'audio' | 'music' | 'breakdown' | 'team' | 'budget' | 'dashboard'
 export type NavFn = (s: Screen) => void
 
 export const SCREENS: Screen[] = ['landing', 'login', 'onboarding', 'director', 'generation', 'teaser', 'export']
-export const PANELS: Panel[] = ['chat', 'story', 'characters', 'screenplay', 'dialogue', 'lyrics', 'scenes', 'storyboard', 'audio', 'music', 'breakdown', 'team']
+export const PANELS: Panel[] = ['chat', 'story', 'characters', 'screenplay', 'dialogue', 'lyrics', 'scenes', 'storyboard', 'audio', 'music', 'breakdown', 'team', 'budget', 'dashboard']
 
 export interface ChatMessage {
   id: string
@@ -189,7 +189,7 @@ export interface BreakdownData {
   props: { name: string; scenes: number[] }[]
   costumes: { character: string; item: string; scenes: number[] }[]
   requirements: { category: string; item: string; scenes: number[] }[]
-  totals: { scenes: number; pages: number; characters: number; locations: number; dayScenes: number; nightScenes: number; interiors: number; exteriors: number; shootDays: number; pagesPerDay: number }
+  totals: { scenes: number; pages: number; characters: number; locations: number; dayScenes: number; nightScenes: number; interiors: number; exteriors: number; shootDays: number; pagesPerDay: number; shootDaysEstimate?: ShootDaysEstimate; productionPhases?: ProductionPhases }
 }
 
 type Change = { added: string[]; removed: string[] }
@@ -656,6 +656,249 @@ export interface LongFilmScene {
   error: string
   previewUrl: string | null
   shots: LongFilmShot[]
+}
+
+/* ---------- Production Budget & Dashboard ---------- */
+
+export interface BudgetItem {
+  id: string
+  name: string
+  description: string
+  quantity: number
+  unit: string
+  rate: number
+  estimated: number
+  actual: number
+  sortOrder: number
+  notes: string
+}
+
+export interface BudgetCategory {
+  id: string
+  name: string
+  sortOrder: number
+  allocated: number
+  items: BudgetItem[]
+}
+
+export interface ProductionBudget {
+  id: string
+  projectId: string
+  name: string
+  currency: string
+  totalBudget: number
+  status: 'draft' | 'active' | 'locked' | 'closed'
+  notes: string
+  aiAnalysis: Record<string, unknown>
+  categories: BudgetCategory[]
+  totalEstimated: number
+  totalActual: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ProductionExpense {
+  id: string
+  projectId: string
+  itemId: string | null
+  description: string
+  amount: number
+  date: string
+  receiptUrl: string
+  status: 'pending' | 'approved' | 'rejected'
+  approvedBy: string
+  submittedBy: string
+  notes: string
+  createdAt: string
+}
+
+export interface ShootDay {
+  id: string
+  projectId: string
+  date: string
+  title: string
+  location: string
+  callTime: string
+  wrapTime: string
+  scenes: number[]
+  status: 'planned' | 'in_progress' | 'completed' | 'cancelled'
+  notes: string
+  weather: string
+  report: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ProductionTask {
+  id: string
+  projectId: string
+  title: string
+  description: string
+  assignee: string
+  department: string
+  priority: 'low' | 'medium' | 'high' | 'urgent'
+  status: 'todo' | 'in_progress' | 'review' | 'done'
+  dueDate: string
+  phase: 'pre_production' | 'production' | 'post_production'
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DashboardData {
+  shootDays: ShootDay[]
+  tasks: ProductionTask[]
+  budgetSummary: {
+    totalBudget: number
+    totalEstimated: number
+    totalActual: number
+    remaining: number
+    currency: string
+    status: string
+  }
+}
+
+/* ---------- AI-Enhanced Production Features ---------- */
+
+/** A song recommendation from the AI song analyzer */
+export interface SongRecommendation {
+  title: string
+  purpose: string
+  mood: string
+  moment: string
+  style: string
+  singer: string
+  sceneDescription: string
+}
+
+/** Result from POST /projects/:id/analyze-songs */
+export interface SongAnalysisResult {
+  totalSongs: number
+  reasoning: string
+  songs: SongRecommendation[]
+}
+
+/** Filming location suggestion from AI */
+export interface LocationSuggestion {
+  scriptLocation: string
+  suggestedLocations: { name: string; city: string; state: string; why: string }[]
+  permits: string
+  estimatedCost: string
+}
+
+/** Shooting day estimate with min/recommended/max */
+export interface ShootDaysEstimate {
+  min: number
+  recommended: number
+  max: number
+  reasoning: string
+}
+
+/** Production phase durations */
+export interface ProductionPhases {
+  preProduction: { weeks: number; notes: string }
+  principalPhotography: { weeks: number; notes: string }
+  postProduction: { weeks: number; notes: string }
+}
+
+/** Shooting schedule entry from AI */
+export interface ShootingScheduleEntry {
+  day: number
+  date: string
+  location: string
+  scenes: number[]
+  callTime: string
+  estimatedWrap: string
+  notes: string
+}
+
+/** Result from POST /projects/:id/suggest-locations */
+export interface LocationSuggestionResult {
+  locationSuggestions: LocationSuggestion[]
+  shootingDays: ShootDaysEstimate
+  productionPhases: ProductionPhases
+  shootingSchedule: ShootingScheduleEntry[]
+}
+
+/** A budget item from AI generation */
+export interface AIBudgetItem {
+  name: string
+  quantity: number
+  unit: string
+  rate: number
+  total: number
+  rateRequired?: boolean
+  notes: string
+}
+
+/** A budget category from AI generation */
+export interface AIBudgetCategory {
+  name: string
+  items: AIBudgetItem[]
+  subtotal: number
+}
+
+/** A budget scenario (Low / Standard / High) */
+export interface BudgetScenario {
+  level: 'low' | 'standard' | 'high'
+  label: string
+  totalBudget: number
+  currency: string
+  categories: AIBudgetCategory[]
+  assumptions: string
+}
+
+/** Result from POST /projects/:id/budget/generate-ai */
+export interface AIBudgetResult {
+  scenarios: BudgetScenario[]
+  recommendations: string[]
+}
+
+/** A milestone from AI production plan */
+export interface ProductionMilestone {
+  name: string
+  phase: string
+  targetDate: string
+  dependencies: string[]
+  status: string
+}
+
+/** A task from AI production plan */
+export interface ProductionPlanTask {
+  title: string
+  department: string
+  assignee: string
+  priority: string
+  dueDate: string
+  phase: string
+  description: string
+}
+
+/** A risk identified by AI */
+export interface ProductionRisk {
+  risk: string
+  severity: 'low' | 'medium' | 'high'
+  mitigation: string
+  phase: string
+}
+
+/** An approval request from AI production plan */
+export interface ProductionApproval {
+  title: string
+  description: string
+  requiredFrom: string
+  deadline: string
+  status: string
+}
+
+/** Result from POST /projects/:id/generate-production-plan */
+export interface AIProductionPlanResult {
+  overview: { totalDuration: string; startDate: string; endDate: string; summary: string }
+  milestones: ProductionMilestone[]
+  tasks: ProductionPlanTask[]
+  shootSchedule: ShootingScheduleEntry[]
+  risks: ProductionRisk[]
+  approvals: ProductionApproval[]
 }
 
 /** The whole full-length film as text, for the Director's sections */

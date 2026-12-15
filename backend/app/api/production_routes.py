@@ -1,5 +1,7 @@
-"""Production: AI Script Breakdown, Script Revision Intelligence and Team Collaboration."""
+"""Production: AI Script Breakdown, Script Revision Intelligence, Team Collaboration, and AI-enhanced production features."""
 
+import json
+import logging
 import re
 from typing import Literal
 
@@ -10,11 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, get_current_user
 from app.db import get_db
-from app.models import AIJob, Project, ProjectMember, ScriptBreakdown, User
+from app.models import AIJob, Project, ProductionBudget, ProjectMember, ScriptBreakdown, User
+from app.providers import ProviderError, story_provider
 from app.schemas import JobOut, Schema, UTCDateTime
 from app.services import breakdown as bd
 from app.services.access import MAX_MEMBERS, ROLES, project_access
 from app.services.jobs import create_job
+
+log = logging.getLogger("cineai.production")
 
 router = APIRouter()
 
@@ -145,6 +150,215 @@ def start_breakdown(project_id: str, body: BreakdownRequest, background: Backgro
         return running
     return create_job(db, background, project_id=project.id, user_id=user.id, task="breakdown",
                       params=body.model_dump(by_alias=True, exclude_none=True))
+
+
+# ---------------------------------------------------------------- AI: song analysis
+
+class SongAnalysisRequest(Schema):
+    """Optional overrides — the endpoint pulls defaults from the film."""
+    language: str | None = None
+
+
+@router.post("/projects/{project_id}/analyze-songs")
+async def analyze_songs(project_id: str, body: SongAnalysisRequest | None = None,
+                        db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Analyze the screenplay and recommend songs (count, titles, purposes, moods)."""
+    project = project_access(db, project_id, user, "edit").project
+    mem = project.memory or {}
+    screenplay = (mem.get("screenplay") or {}).get("content", "")
+    if len(screenplay.split()) < 20:
+        raise HTTPException(409, detail="Write a screenplay first — the AI needs it to recommend songs.")
+
+    provider = story_provider()
+    try:
+        result = await provider.analyze_songs(
+            screenplay,
+            title=mem.get("title") or project.title,
+            genre=mem.get("genre") or project.genre or "drama",
+            tone=mem.get("tone", ""),
+            language=(body.language if body else None) or mem.get("language") or project.language or "Hindi",
+        )
+    except ProviderError as e:
+        raise HTTPException(502, detail=str(e)) from e
+
+    return result.data
+
+
+# ---------------------------------------------------------------- AI: location suggestions
+
+class LocationSuggestRequest(Schema):
+    country: str = "India"
+    state: str = ""
+    city: str = ""
+
+
+@router.post("/projects/{project_id}/suggest-locations")
+async def suggest_locations(project_id: str, body: LocationSuggestRequest,
+                            db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Suggest filming locations based on breakdown locations and user's region."""
+    project = project_access(db, project_id, user, "edit").project
+
+    # Get the latest breakdown
+    row = db.scalars(
+        select(ScriptBreakdown).where(ScriptBreakdown.project_id == project.id)
+        .order_by(ScriptBreakdown.version.desc())
+    ).first()
+    if not row:
+        raise HTTPException(409, detail="Run Script Breakdown first — the AI needs location data.")
+
+    locations = (row.data.get("locations") or [])
+    if not locations:
+        raise HTTPException(409, detail="The breakdown has no locations to analyze.")
+
+    mem = project.memory or {}
+    provider = story_provider()
+    try:
+        result = await provider.suggest_locations(
+            locations,
+            country=body.country,
+            state=body.state,
+            city=body.city,
+            genre=mem.get("genre") or project.genre or "drama",
+            tone=mem.get("tone", ""),
+        )
+    except ProviderError as e:
+        raise HTTPException(502, detail=str(e)) from e
+
+    return result.data
+
+
+# ---------------------------------------------------------------- AI: production plan
+
+class ProductionPlanRequest(Schema):
+    """Optional context for the production plan generator."""
+    pass
+
+
+@router.post("/projects/{project_id}/generate-production-plan")
+async def generate_production_plan(project_id: str, body: ProductionPlanRequest | None = None,
+                                   db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Generate AI production plan from screenplay, breakdown, and budget data."""
+    project = project_access(db, project_id, user, "edit").project
+    mem = project.memory or {}
+
+    # Get breakdown data
+    row = db.scalars(
+        select(ScriptBreakdown).where(ScriptBreakdown.project_id == project.id)
+        .order_by(ScriptBreakdown.version.desc())
+    ).first()
+    if not row:
+        raise HTTPException(409, detail="Run Script Breakdown first — the AI needs it.")
+
+    totals = row.data.get("totals", {})
+    locations = row.data.get("locations", [])
+    cast = row.data.get("cast", [])
+
+    # Check for budget
+    budget = db.scalars(
+        select(ProductionBudget).where(ProductionBudget.project_id == project.id)
+        .order_by(ProductionBudget.created_at.desc())
+    ).first()
+    budget_status = "No budget created yet"
+    if budget:
+        budget_status = f"Budget '{budget.name}' exists, status: {budget.status}, currency: {budget.currency}"
+
+    provider = story_provider()
+    from datetime import date
+    try:
+        result = await provider.generate_production_plan(
+            title=mem.get("title") or project.title,
+            genre=mem.get("genre") or project.genre or "drama",
+            total_scenes=totals.get("scenes", 0),
+            shooting_days=totals.get("shootDays", 20),
+            cast_count=totals.get("cast", 0),
+            location_count=totals.get("locations", 0),
+            locations=json.dumps(locations[:30], default=str),
+            cast=json.dumps(cast[:30], default=str),
+            budget_status=budget_status,
+            current_date=date.today().isoformat(),
+        )
+    except ProviderError as e:
+        raise HTTPException(502, detail=str(e)) from e
+
+    return _normalize_plan(result.data)
+
+
+# ---------------------------------------------------------------- AI production plan — normalization
+
+def _normalize_plan(data: dict) -> dict:
+    """Normalize AI production plan response to match frontend AIProductionPlanResult types."""
+    from datetime import date, timedelta
+
+    today = date.today()
+
+    def _shift_date(d_str: str) -> str:
+        """Shift any past date forward so it's at least today."""
+        try:
+            d = date.fromisoformat(d_str)
+            if d < today:
+                return today.isoformat()
+            return d_str
+        except (ValueError, TypeError):
+            return today.isoformat()
+
+    # overview: string → {totalDuration, startDate, endDate, summary}
+    ov = data.get("overview")
+    if isinstance(ov, str):
+        data["overview"] = {"totalDuration": "26 weeks", "startDate": today.isoformat(),
+                            "endDate": (today + timedelta(weeks=26)).isoformat(), "summary": ov}
+    elif isinstance(ov, dict):
+        ov.setdefault("totalDuration", "26 weeks")
+        ov.setdefault("startDate", today.isoformat())
+        ov.setdefault("endDate", (today + timedelta(weeks=26)).isoformat())
+        ov.setdefault("summary", "")
+        ov["startDate"] = _shift_date(ov["startDate"])
+        ov["endDate"] = _shift_date(ov["endDate"])
+
+    # milestones: title → name, weekOffset → targetDate
+    for m in data.get("milestones") or []:
+        if "name" not in m and "title" in m:
+            m["name"] = m.pop("title")
+        if "targetDate" not in m:
+            week_off = m.pop("weekOffset", 0)
+            m["targetDate"] = (today + timedelta(weeks=max(0, week_off))).isoformat()
+        m["targetDate"] = _shift_date(m["targetDate"])
+        m.setdefault("dependencies", [])
+        m.setdefault("status", "pending")
+
+    # tasks: add assignee, dueDate
+    for t in data.get("tasks") or []:
+        t.setdefault("assignee", t.get("department", "TBD"))
+        if "dueDate" not in t:
+            days = t.pop("estimatedDays", 7)
+            t["dueDate"] = (today + timedelta(days=max(0, days))).isoformat()
+        t["dueDate"] = _shift_date(t["dueDate"])
+
+    # shootSchedule: dayNumber → day, add date
+    schedule = data.get("shootSchedule") or []
+    for i, entry in enumerate(schedule):
+        if "day" not in entry and "dayNumber" in entry:
+            entry["day"] = entry.pop("dayNumber")
+        elif "day" not in entry:
+            entry["day"] = i + 1
+        if "date" not in entry:
+            entry["date"] = (today + timedelta(days=i)).isoformat()
+        entry["date"] = _shift_date(entry["date"])
+
+    # approvals: item → title, department → requiredFrom
+    for a in data.get("approvals") or []:
+        if "title" not in a and "item" in a:
+            a["title"] = a.pop("item")
+        if "requiredFrom" not in a and "department" in a:
+            a["requiredFrom"] = a.pop("department")
+        a.setdefault("description", "")
+        if "deadline" not in a:
+            req_by = a.pop("requiredBy", "")
+            a["deadline"] = (today + timedelta(weeks=2)).isoformat() if not req_by else ""
+        if a.get("deadline"):
+            a["deadline"] = _shift_date(a["deadline"])
+        a.setdefault("status", "pending")
+
+    return data
 
 
 # ---------------------------------------------------------------- team
