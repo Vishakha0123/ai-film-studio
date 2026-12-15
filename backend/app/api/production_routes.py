@@ -263,6 +263,7 @@ async def generate_production_plan(project_id: str, body: ProductionPlanRequest 
         budget_status = f"Budget '{budget.name}' exists, status: {budget.status}, currency: {budget.currency}"
 
     provider = story_provider()
+    from datetime import date
     try:
         result = await provider.generate_production_plan(
             title=mem.get("title") or project.title,
@@ -274,6 +275,7 @@ async def generate_production_plan(project_id: str, body: ProductionPlanRequest 
             locations=json.dumps(locations[:30], default=str),
             cast=json.dumps(cast[:30], default=str),
             budget_status=budget_status,
+            current_date=date.today().isoformat(),
         )
     except ProviderError as e:
         raise HTTPException(502, detail=str(e)) from e
@@ -289,6 +291,16 @@ def _normalize_plan(data: dict) -> dict:
 
     today = date.today()
 
+    def _shift_date(d_str: str) -> str:
+        """Shift any past date forward so it's at least today."""
+        try:
+            d = date.fromisoformat(d_str)
+            if d < today:
+                return today.isoformat()
+            return d_str
+        except (ValueError, TypeError):
+            return today.isoformat()
+
     # overview: string → {totalDuration, startDate, endDate, summary}
     ov = data.get("overview")
     if isinstance(ov, str):
@@ -299,6 +311,8 @@ def _normalize_plan(data: dict) -> dict:
         ov.setdefault("startDate", today.isoformat())
         ov.setdefault("endDate", (today + timedelta(weeks=26)).isoformat())
         ov.setdefault("summary", "")
+        ov["startDate"] = _shift_date(ov["startDate"])
+        ov["endDate"] = _shift_date(ov["endDate"])
 
     # milestones: title → name, weekOffset → targetDate
     for m in data.get("milestones") or []:
@@ -306,7 +320,8 @@ def _normalize_plan(data: dict) -> dict:
             m["name"] = m.pop("title")
         if "targetDate" not in m:
             week_off = m.pop("weekOffset", 0)
-            m["targetDate"] = (today + timedelta(weeks=week_off)).isoformat()
+            m["targetDate"] = (today + timedelta(weeks=max(0, week_off))).isoformat()
+        m["targetDate"] = _shift_date(m["targetDate"])
         m.setdefault("dependencies", [])
         m.setdefault("status", "pending")
 
@@ -315,7 +330,8 @@ def _normalize_plan(data: dict) -> dict:
         t.setdefault("assignee", t.get("department", "TBD"))
         if "dueDate" not in t:
             days = t.pop("estimatedDays", 7)
-            t["dueDate"] = (today + timedelta(days=days)).isoformat()
+            t["dueDate"] = (today + timedelta(days=max(0, days))).isoformat()
+        t["dueDate"] = _shift_date(t["dueDate"])
 
     # shootSchedule: dayNumber → day, add date
     schedule = data.get("shootSchedule") or []
@@ -326,6 +342,7 @@ def _normalize_plan(data: dict) -> dict:
             entry["day"] = i + 1
         if "date" not in entry:
             entry["date"] = (today + timedelta(days=i)).isoformat()
+        entry["date"] = _shift_date(entry["date"])
 
     # approvals: item → title, department → requiredFrom
     for a in data.get("approvals") or []:
@@ -337,6 +354,8 @@ def _normalize_plan(data: dict) -> dict:
         if "deadline" not in a:
             req_by = a.pop("requiredBy", "")
             a["deadline"] = (today + timedelta(weeks=2)).isoformat() if not req_by else ""
+        if a.get("deadline"):
+            a["deadline"] = _shift_date(a["deadline"])
         a.setdefault("status", "pending")
 
     return data

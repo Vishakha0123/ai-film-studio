@@ -81,7 +81,8 @@ class StoryProvider(ABC):
 
     async def generate_production_plan(self, *, title: str, genre: str, total_scenes: int,
                                        shooting_days: int, cast_count: int, location_count: int,
-                                       locations: str, cast: str, budget_status: str) -> ProviderResult:
+                                       locations: str, cast: str, budget_status: str,
+                                       current_date: str = "") -> ProviderResult:
         """Generate production plan with milestones, tasks, schedule, risks."""
         raise ProviderError(f"{self.__class__.__name__} can't generate production plans")
 

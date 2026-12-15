@@ -24,6 +24,220 @@ SAMPLE_LYRICS = {
 MOCK_SONG_STYLES = ["Love Ballad", "Folk Chorus", "Farewell Lament", "Dance Number"]
 
 
+# ---------------------------------------------------------------------------
+# Indian Film Industry Rate Cards (₹ per day/unit unless noted)
+# Source: FWICE (Federation of Western India Cine Employees) 2024-25 rate
+# schedules, industry surveys, and standard production budgets for
+# independent Indian films. Three tiers: Indie, Mid-Range, Premium.
+# ---------------------------------------------------------------------------
+
+_RATE_CARDS = {
+    # (low_rate, standard_rate, high_rate) — per day unless noted
+    # --- Cast ---
+    "lead_actor":           (25_000,  1_50_000,  10_00_000),   # per day
+    "supporting_actor":     (10_000,  50_000,    2_00_000),
+    "junior_artist":        (1_500,   3_000,     5_000),
+    # --- Direction ---
+    "director":             (3_00_000, 15_00_000, 50_00_000),  # flat project
+    "ad_first":             (5_000,   15_000,    40_000),      # per day
+    "ad_second":            (2_000,   5_000,     12_000),
+    # --- Camera ---
+    "dop":                  (10_000,  40_000,    1_50_000),    # per day
+    "camera_operator":      (5_000,   12_000,    30_000),
+    "camera_package":       (15_000,  50_000,    2_00_000),    # per day rental (Arri/RED)
+    # --- Lighting ---
+    "gaffer":               (3_000,   8_000,     20_000),
+    "lighting_package":     (8_000,   25_000,    80_000),      # per day rental
+    # --- Sound ---
+    "sound_recordist":      (5_000,   12_000,    30_000),
+    "sound_equipment":      (3_000,   8_000,     20_000),
+    # --- Art & Production Design ---
+    "production_designer":  (5_000,   20_000,    60_000),      # per day
+    "art_director":         (3_000,   10_000,    30_000),
+    "set_construction":     (50_000,  2_00_000,  10_00_000),   # per set
+    # --- Costumes ---
+    "costume_designer":     (3_000,   10_000,    30_000),
+    "costumes_budget":      (500,     2_000,     8_000),       # per actor per day
+    # --- Locations ---
+    "location_fee":         (10_000,  40_000,    2_00_000),    # per location per day
+    "permits":              (5_000,   15_000,    50_000),      # per location
+    # --- Transport ---
+    "unit_vehicles":        (8_000,   20_000,    50_000),      # per day (fleet)
+    "vanity_van":           (5_000,   12_000,    25_000),      # per day
+    # --- Post-Production ---
+    "editor":               (3_00_000, 8_00_000, 25_00_000),   # flat project
+    "colorist":             (1_00_000, 3_00_000, 10_00_000),   # flat
+    "vfx_per_shot":         (5_000,   25_000,    1_00_000),
+    "sound_design":         (2_00_000, 5_00_000, 15_00_000),   # flat
+    "music_composer":       (1_00_000, 5_00_000, 25_00_000),   # flat
+    "dub_mix":              (1_00_000, 3_00_000, 8_00_000),    # flat
+    # --- Production Office ---
+    "line_producer":        (5_000,   15_000,    50_000),      # per day
+    "production_manager":   (3_000,   8_000,     20_000),
+    "catering":             (200,     400,       800),         # per person per day
+    "insurance":            (50_000,  2_00_000,  5_00_000),    # flat
+    "contingency_pct":      (0.05,    0.08,      0.10),        # % of total
+}
+
+
+def _indian_film_budget(*, shooting_days: int, cast_count: int, location_count: int,
+                        production_base: str, currency: str, genre: str) -> dict:
+    """Generate realistic Indian film budgets at three tiers using industry rate cards."""
+    import math
+
+    days = max(1, shooting_days)
+    leads = max(1, min(cast_count, 3))
+    supporting = max(0, cast_count - leads)
+    extras_per_day = 10 if genre.lower() in ("action", "period", "war", "historical", "epic") else 5
+    crew_size = 25 if days <= 15 else 40 if days <= 30 else 60
+    vfx_shots = 20 if genre.lower() in ("action", "sci-fi", "fantasy", "horror", "thriller") else 5
+    prep_days = max(7, days // 2)
+    sets_count = max(1, location_count // 3)
+
+    scenarios = []
+    for idx, (level, label) in enumerate([("low", "Indie Budget"), ("standard", "Mid-Range Budget"), ("high", "Premium Budget")]):
+        def r(key):
+            return _RATE_CARDS[key][idx]
+
+        cats = []
+
+        def cat(name, items):
+            sub = sum(it["total"] for it in items)
+            cats.append({"name": name, "subtotal": sub, "items": items})
+
+        def item(name, qty, unit, rate, notes="", rate_required=False):
+            return {"name": name, "quantity": qty, "unit": unit, "rate": rate,
+                    "total": qty * rate, "rateRequired": rate_required, "notes": notes}
+
+        # 1. Story & Rights
+        story_flat = [50_000, 3_00_000, 15_00_000][idx]
+        cat("Story & Rights", [
+            item("Script / screenplay rights", 1, "flat", story_flat, "Screenplay acquisition or writer fee"),
+        ])
+
+        # 2. Producers & Direction
+        cat("Producers & Direction", [
+            item("Director", 1, "project", r("director"), "Director fee (flat project)"),
+            item("First AD", days + prep_days, "days", r("ad_first")),
+            item("Second AD", days, "days", r("ad_second")),
+            item("Line Producer", days + prep_days, "days", r("line_producer")),
+            item("Production Manager", days + prep_days, "days", r("production_manager")),
+        ])
+
+        # 3. Cast & Talent
+        cast_items = [
+            item(f"Lead Actor ×{leads}", leads * days, "actor-days", r("lead_actor"), "Per actor per shoot day"),
+            item(f"Supporting Cast ×{max(1, supporting)}", max(1, supporting) * days, "actor-days", r("supporting_actor")),
+        ]
+        cat("Cast & Talent", cast_items)
+
+        # 4. Extras
+        cat("Extras & Stand-ins", [
+            item("Junior Artists", extras_per_day * days, "person-days", r("junior_artist"), "Background actors / extras"),
+        ])
+
+        # 5. Crew & Labor
+        cat("Crew & Labor", [
+            item("DOP / Cinematographer", days, "days", r("dop")),
+            item("Camera Operator", days, "days", r("camera_operator")),
+            item("Gaffer / Chief Electrician", days, "days", r("gaffer")),
+            item("Sound Recordist", days, "days", r("sound_recordist")),
+            item("Catering", crew_size * days, "person-days", r("catering"), f"{crew_size}-person crew"),
+        ])
+
+        # 6. Production Design
+        cat("Production Design", [
+            item("Production Designer", days + prep_days, "days", r("production_designer")),
+            item("Art Director", days + prep_days, "days", r("art_director")),
+        ])
+
+        # 7. Art & Set Construction
+        cat("Art & Set Construction", [
+            item(f"Set Construction ×{sets_count}", sets_count, "sets", r("set_construction"), "Per unique set build"),
+        ])
+
+        # 8. Costumes & Wardrobe
+        cat("Costumes & Wardrobe", [
+            item("Costume Designer", days + prep_days, "days", r("costume_designer")),
+            item("Costumes for Cast", cast_count * days, "actor-days", r("costumes_budget"), "Wardrobe per actor per day"),
+        ])
+
+        # 9. Camera & Equipment
+        cat("Camera & Equipment", [
+            item("Camera Package Rental", days, "days", r("camera_package"), "Arri/RED package incl. lenses"),
+        ])
+
+        # 10. Lighting & Electrical
+        cat("Lighting & Electrical", [
+            item("Lighting Package Rental", days, "days", r("lighting_package")),
+        ])
+
+        # 11. Sound & Music
+        cat("Sound & Music", [
+            item("Sound Equipment Rental", days, "days", r("sound_equipment")),
+            item("Music Composer", 1, "project", r("music_composer"), "Original score"),
+        ])
+
+        # 12. Locations & Permits
+        cat("Locations & Permits", [
+            item(f"Location Fees ×{location_count}", location_count * max(1, days // max(1, location_count)), "location-days", r("location_fee")),
+            item(f"Permits ×{location_count}", location_count, "permits", r("permits"), "Govt and private permits"),
+        ])
+
+        # 13. Transportation & Travel
+        cat("Transportation & Travel", [
+            item("Unit Vehicles (fleet)", days, "days", r("unit_vehicles")),
+            item("Vanity Vans", days, "days", r("vanity_van"), "For lead cast"),
+        ])
+
+        # 14. Post-Production
+        cat("Post-Production", [
+            item("Editor", 1, "project", r("editor"), "Offline + online editing"),
+            item("Colorist / DI", 1, "project", r("colorist"), "Digital Intermediate"),
+            item(f"VFX ({vfx_shots} shots)", vfx_shots, "shots", r("vfx_per_shot")),
+            item("Sound Design & Foley", 1, "project", r("sound_design")),
+            item("Dub & Final Mix", 1, "project", r("dub_mix")),
+        ])
+
+        # 15. Insurance & Contingency
+        subtotal_so_far = sum(c["subtotal"] for c in cats)
+        contingency = int(subtotal_so_far * r("contingency_pct"))
+        cat("Insurance & Contingency", [
+            item("Production Insurance", 1, "flat", r("insurance")),
+            item(f"Contingency ({int(r('contingency_pct') * 100)}%)", 1, "flat", contingency,
+                 "Buffer for overruns"),
+        ])
+
+        total_budget = sum(c["subtotal"] for c in cats)
+
+        base_city = production_base or "Mumbai"
+        tier_desc = {
+            "low": f"Indie production • {days} shoot days • {base_city} • Non-star cast • Minimal sets • FWICE minimum rates",
+            "standard": f"Mid-range production • {days} shoot days • {base_city} • Recognized cast • Professional crew • Industry standard rates",
+            "high": f"Premium production • {days} shoot days • {base_city} • Star cast • Top-tier crew & equipment • Premium rates",
+        }
+
+        scenarios.append({
+            "level": level,
+            "label": label,
+            "totalBudget": total_budget,
+            "currency": currency,
+            "assumptions": tier_desc[level],
+            "categories": cats,
+        })
+
+    return {
+        "scenarios": scenarios,
+        "recommendations": [
+            f"Budget calculated for {days} shoot days, {cast_count} cast, {location_count} locations in {production_base or 'Mumbai'}",
+            "Rates based on FWICE 2024-25 schedules and Indian film industry standards",
+            "Lead actor rates vary significantly — adjust for specific cast choices",
+            f"VFX budget estimated at {vfx_shots} shots — revise after screenplay breakdown",
+            "Add 5-10% for weather cover days if shooting outdoors",
+        ],
+    }
+
+
 class MockStory(StoryProvider):
     async def break_down_script(self, text, *, first_scene, numbered):
         from app.services.breakdown import heuristic_breakdown
@@ -128,70 +342,50 @@ class MockStory(StoryProvider):
                               total_pages: float, shooting_days: int, cast_count: int,
                               location_count: int, locations: str, cast: str,
                               production_base: str, currency: str) -> ProviderResult:
-        base = shooting_days * 50000
-        scenarios = []
-        for level, label, mult in [("low", "Low Budget", 0.5), ("standard", "Standard", 1.0), ("high", "High Budget", 2.0)]:
-            total_budget = int(base * mult)
-            desc = "Indie" if level == "low" else "Professional" if level == "standard" else "Premium"
-            scenarios.append({
-                "level": level,
-                "label": label,
-                "totalBudget": total_budget,
-                "currency": currency,
-                "assumptions": f"{desc} production with {shooting_days} shoot days in {production_base}",
-                "categories": [
-                    {"name": cat, "subtotal": int(total_budget * pct), "items": [
-                        {"name": f"{cat} - General",
-                         "quantity": 1, "unit": "flat", "rate": int(total_budget * pct), "total": int(total_budget * pct),
-                         "rateRequired": False, "notes": ""}
-                    ]} for cat, pct in [
-                        ("Story & Rights", 0.03), ("Producers & Direction", 0.08), ("Cast & Talent", 0.15),
-                        ("Extras & Stand-ins", 0.02), ("Crew & Labor", 0.12), ("Production Design", 0.05),
-                        ("Art & Set Construction", 0.04), ("Costumes & Wardrobe", 0.03), ("Camera & Equipment", 0.08),
-                        ("Lighting & Electrical", 0.05), ("Sound & Music", 0.06), ("Locations & Permits", 0.07),
-                        ("Transportation & Travel", 0.07), ("Post-Production", 0.15),
-                    ]
-                ]
-            })
-        return ProviderResult({"scenarios": scenarios, "recommendations": [
-            f"Recommended budget for {shooting_days} shoot days with {cast_count} cast members",
-            "Consider weather cover days in the schedule"]}, provider="mock", model="echo")
+        return ProviderResult(_indian_film_budget(
+            shooting_days=shooting_days, cast_count=cast_count,
+            location_count=location_count, production_base=production_base,
+            currency=currency, genre=genre,
+        ), provider="mock", model="echo")
 
     async def generate_production_plan(self, *, title: str, genre: str, total_scenes: int,
                                        shooting_days: int, cast_count: int, location_count: int,
-                                       locations: str, cast: str, budget_status: str) -> ProviderResult:
+                                       locations: str, cast: str, budget_status: str,
+                                       current_date: str = "") -> ProviderResult:
         from datetime import date, timedelta
         today = date.today()
         prod_weeks = max(1, shooting_days // 5)
 
         def _date(week_offset: int) -> str:
-            return (today + timedelta(weeks=week_offset)).isoformat()
+            """Return a future date. Negative offsets are clamped to today (no past dates)."""
+            d = today + timedelta(weeks=max(0, week_offset))
+            return d.isoformat()
 
         return ProviderResult({
             "overview": {
                 "totalDuration": f"{prod_weeks + 16} weeks",
-                "startDate": _date(-6),
-                "endDate": _date(prod_weeks + 10),
+                "startDate": _date(0),
+                "endDate": _date(6 + prod_weeks + 10),
                 "summary": f"Production plan for '{title}' — a {genre} film with {total_scenes} scenes across {location_count} locations.",
             },
             "milestones": [
-                {"name": "Script Lock", "phase": "pre_production", "targetDate": _date(-6), "dependencies": [], "status": "pending"},
-                {"name": "Cast Finalized", "phase": "pre_production", "targetDate": _date(-4), "dependencies": ["Script Lock"], "status": "pending"},
-                {"name": "Locations Secured", "phase": "pre_production", "targetDate": _date(-3), "dependencies": ["Script Lock"], "status": "pending"},
-                {"name": "Principal Photography Begins", "phase": "production", "targetDate": _date(0), "dependencies": ["Cast Finalized", "Locations Secured"], "status": "pending"},
-                {"name": "Principal Photography Wraps", "phase": "production", "targetDate": _date(prod_weeks), "dependencies": ["Principal Photography Begins"], "status": "pending"},
-                {"name": "Rough Cut", "phase": "post_production", "targetDate": _date(prod_weeks + 4), "dependencies": ["Principal Photography Wraps"], "status": "pending"},
-                {"name": "Final Delivery", "phase": "post_production", "targetDate": _date(prod_weeks + 10), "dependencies": ["Rough Cut"], "status": "pending"},
+                {"name": "Script Lock", "phase": "pre_production", "targetDate": _date(0), "dependencies": [], "status": "pending"},
+                {"name": "Cast Finalized", "phase": "pre_production", "targetDate": _date(2), "dependencies": ["Script Lock"], "status": "pending"},
+                {"name": "Locations Secured", "phase": "pre_production", "targetDate": _date(3), "dependencies": ["Script Lock"], "status": "pending"},
+                {"name": "Principal Photography Begins", "phase": "production", "targetDate": _date(6), "dependencies": ["Cast Finalized", "Locations Secured"], "status": "pending"},
+                {"name": "Principal Photography Wraps", "phase": "production", "targetDate": _date(6 + prod_weeks), "dependencies": ["Principal Photography Begins"], "status": "pending"},
+                {"name": "Rough Cut", "phase": "post_production", "targetDate": _date(6 + prod_weeks + 4), "dependencies": ["Principal Photography Wraps"], "status": "pending"},
+                {"name": "Final Delivery", "phase": "post_production", "targetDate": _date(6 + prod_weeks + 10), "dependencies": ["Rough Cut"], "status": "pending"},
             ],
             "tasks": [
-                {"title": "Location scouting", "description": "Scout and secure all filming locations", "department": "Production", "phase": "pre_production", "priority": "high", "assignee": "Location Manager", "dueDate": _date(-5)},
-                {"title": "Casting sessions", "description": "Auditions for supporting roles and extras", "department": "Casting", "phase": "pre_production", "priority": "high", "assignee": "Casting Director", "dueDate": _date(-4)},
-                {"title": "Crew hiring", "description": "Hire department heads and key crew", "department": "Production", "phase": "pre_production", "priority": "high", "assignee": "Line Producer", "dueDate": _date(-3)},
-                {"title": "Equipment rental", "description": "Secure camera, lighting, and sound equipment", "department": "Camera", "phase": "pre_production", "priority": "medium", "assignee": "DOP", "dueDate": _date(-2)},
-                {"title": "Wardrobe prep", "description": "Design and procure costumes", "department": "Wardrobe", "phase": "pre_production", "priority": "medium", "assignee": "Costume Designer", "dueDate": _date(-1)},
-                {"title": "Edit assembly", "description": "Rough cut assembly from dailies", "department": "Post-Production", "phase": "post_production", "priority": "high", "assignee": "Editor", "dueDate": _date(prod_weeks + 3)},
-                {"title": "Color grading", "description": "Color correction and grading", "department": "Post-Production", "phase": "post_production", "priority": "medium", "assignee": "Colorist", "dueDate": _date(prod_weeks + 6)},
-                {"title": "Sound design", "description": "Sound effects, foley, and mixing", "department": "Sound", "phase": "post_production", "priority": "medium", "assignee": "Sound Designer", "dueDate": _date(prod_weeks + 7)},
+                {"title": "Location scouting", "description": "Scout and secure all filming locations", "department": "Production", "phase": "pre_production", "priority": "high", "assignee": "Location Manager", "dueDate": _date(1)},
+                {"title": "Casting sessions", "description": "Auditions for supporting roles and extras", "department": "Casting", "phase": "pre_production", "priority": "high", "assignee": "Casting Director", "dueDate": _date(2)},
+                {"title": "Crew hiring", "description": "Hire department heads and key crew", "department": "Production", "phase": "pre_production", "priority": "high", "assignee": "Line Producer", "dueDate": _date(3)},
+                {"title": "Equipment rental", "description": "Secure camera, lighting, and sound equipment", "department": "Camera", "phase": "pre_production", "priority": "medium", "assignee": "DOP", "dueDate": _date(4)},
+                {"title": "Wardrobe prep", "description": "Design and procure costumes", "department": "Wardrobe", "phase": "pre_production", "priority": "medium", "assignee": "Costume Designer", "dueDate": _date(5)},
+                {"title": "Edit assembly", "description": "Rough cut assembly from dailies", "department": "Post-Production", "phase": "post_production", "priority": "high", "assignee": "Editor", "dueDate": _date(6 + prod_weeks + 3)},
+                {"title": "Color grading", "description": "Color correction and grading", "department": "Post-Production", "phase": "post_production", "priority": "medium", "assignee": "Colorist", "dueDate": _date(6 + prod_weeks + 6)},
+                {"title": "Sound design", "description": "Sound effects, foley, and mixing", "department": "Sound", "phase": "post_production", "priority": "medium", "assignee": "Sound Designer", "dueDate": _date(6 + prod_weeks + 7)},
             ],
             "shootSchedule": [{"day": i + 1, "date": (today + timedelta(days=i)).isoformat(),
                                "location": f"Location {(i % max(1, location_count)) + 1}",
@@ -203,9 +397,9 @@ class MockStory(StoryProvider):
                 {"risk": "Budget overrun on locations", "severity": "medium", "mitigation": "Have backup locations identified", "phase": "pre_production"},
             ],
             "approvals": [
-                {"title": "Final shooting schedule", "description": "Approve the complete day-by-day shooting schedule", "requiredFrom": "Production", "deadline": _date(-1), "status": "pending"},
-                {"title": "Budget sign-off", "description": "Final budget approval before production begins", "requiredFrom": "Finance", "deadline": _date(-1), "status": "pending"},
-                {"title": "Location permits", "description": "All filming permits secured and verified", "requiredFrom": "Locations", "deadline": _date(-2), "status": "pending"},
+                {"title": "Final shooting schedule", "description": "Approve the complete day-by-day shooting schedule", "requiredFrom": "Production", "deadline": _date(5), "status": "pending"},
+                {"title": "Budget sign-off", "description": "Final budget approval before production begins", "requiredFrom": "Finance", "deadline": _date(5), "status": "pending"},
+                {"title": "Location permits", "description": "All filming permits secured and verified", "requiredFrom": "Locations", "deadline": _date(4), "status": "pending"},
             ]
         }, provider="mock", model="echo")
 

@@ -1,12 +1,15 @@
 You are a film production manager. Generate a comprehensive production plan based on the film's details.
 
+**TODAY'S DATE: {current_date}**
+ALL dates in the plan MUST be on or after {current_date}. Never generate dates in the past.
+
 **Film Details:**
 - Title: {title}
 - Genre: {genre}
 
 **Breakdown Summary:**
 - Total scenes: {total_scenes}
-- Shooting days: {shooting_days}
+- Shooting days (estimated): {shooting_days}
 - Cast: {cast_count} members
 - Locations: {location_count}
 
@@ -22,20 +25,22 @@ Generate a production plan with:
 4. Risk assessment and mitigation strategies
 5. Draft approval checklist items
 
+All dates MUST start from {current_date} or later. Pre-production starts from today.
+
 Return JSON:
 ```json
 {{
   "overview": {{
     "totalDuration": "26 weeks",
-    "startDate": "2025-02-01",
-    "endDate": "2025-08-01",
+    "startDate": "{current_date}",
+    "endDate": "YYYY-MM-DD (calculated from startDate + totalDuration)",
     "summary": "Brief production overview paragraph"
   }},
   "milestones": [
     {{
       "name": "Script Lock",
       "phase": "pre_production",
-      "targetDate": "2025-02-15",
+      "targetDate": "YYYY-MM-DD (on or after {current_date})",
       "dependencies": [],
       "status": "pending"
     }}
@@ -48,13 +53,13 @@ Return JSON:
       "phase": "pre_production",
       "priority": "high",
       "assignee": "Location Manager",
-      "dueDate": "2025-02-20"
+      "dueDate": "YYYY-MM-DD (on or after {current_date})"
     }}
   ],
   "shootSchedule": [
     {{
       "day": 1,
-      "date": "2025-04-01",
+      "date": "YYYY-MM-DD",
       "location": "EXT. MOUNTAIN ESTATE",
       "scenes": [1, 4],
       "callTime": "06:00",
@@ -75,16 +80,18 @@ Return JSON:
       "title": "Final shooting schedule",
       "description": "Approve the complete day-by-day shooting schedule",
       "requiredFrom": "Production",
-      "deadline": "2025-03-15",
+      "deadline": "YYYY-MM-DD (before production starts)",
       "status": "pending"
     }}
   ]
 }}
 ```
 
-Important field names (must match exactly):
-- overview: object with totalDuration, startDate, endDate, summary (NOT a plain string)
-- milestones: use "name" (not "title"), "targetDate" (not "weekOffset"), include "dependencies" array and "status"
-- tasks: include "assignee" and "dueDate" (not "estimatedDays")
-- shootSchedule: use "day" (not "dayNumber"), include "date"
-- approvals: use "title" (not "item"), "requiredFrom" (not "department"), include "description", "deadline", "status"
+CRITICAL RULES:
+1. ALL dates MUST be {current_date} or later. NEVER use past dates.
+2. Field names must match exactly:
+   - overview: object with totalDuration, startDate, endDate, summary (NOT a plain string)
+   - milestones: use "name" (not "title"), "targetDate" (not "weekOffset"), include "dependencies" array and "status"
+   - tasks: include "assignee" and "dueDate" (not "estimatedDays")
+   - shootSchedule: use "day" (not "dayNumber"), include "date"
+   - approvals: use "title" (not "item"), "requiredFrom" (not "department"), include "description", "deadline", "status"

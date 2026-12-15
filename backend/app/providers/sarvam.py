@@ -175,10 +175,13 @@ class SarvamStory(StoryProvider):
 
     async def generate_production_plan(self, *, title: str, genre: str, total_scenes: int,
                                        shooting_days: int, cast_count: int, location_count: int,
-                                       locations: str, cast: str, budget_status: str) -> ProviderResult:
+                                       locations: str, cast: str, budget_status: str,
+                                       current_date: str = "") -> ProviderResult:
+        from datetime import date as _date
+        today = current_date or _date.today().isoformat()
         prompt = render(GENERATE_PRODUCTION_PLAN, title=title, genre=genre, total_scenes=total_scenes,
                         shooting_days=shooting_days, cast_count=cast_count, location_count=location_count,
-                        locations=locations, cast=cast, budget_status=budget_status)
+                        locations=locations, cast=cast, budget_status=budget_status, current_date=today)
         return await self._chat(prompt, effort_setting=get_settings().SARVAM_EDIT_REASONING_EFFORT)
 
 
